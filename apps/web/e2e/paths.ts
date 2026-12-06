@@ -8,3 +8,6 @@ export const E2E_DB = resolve(here, '..', '.e2e', 'certihelp-e2e.db');
 /** Built MCP stdio entry point (TC-WEB-08 spawns it against E2E_DB). */
 export const MCP_ENTRY = join(here, '..', '..', 'mcp', 'dist', 'index.js');
 export const REPO_ROOT = resolve(here, '..', '..', '..');
+/** Mock Anthropic API (e2e/mock-anthropic.mjs). The web server points ANTHROPIC_BASE_URL here. */
+export const MOCK_ANTHROPIC_PORT = 3199;
+export const MOCK_ANTHROPIC_URL = `http://localhost:${MOCK_ANTHROPIC_PORT}`;

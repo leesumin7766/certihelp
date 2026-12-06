@@ -81,22 +81,20 @@ function makeSnippet(content: string, query: string, size = 200): string {
   return content.slice(start, start + size);
 }
 
-/**
- * Keyword search within one exam's materials. FTS5 trigram handles Korean substrings;
- * queries shorter than 3 characters (trigram minimum) fall back to LIKE on chunks.
- */
-export function searchMaterials(
-  db: Db,
-  examId: number,
-  query: string,
-  limit = 5,
-): { materialId: number; title: string; snippet: string }[] {
-  const q = query.trim();
-  if (!q) return [];
+interface ChunkMatch {
+  content: string;
+  material_id: number;
+  title: string;
+}
 
+/**
+ * Chunks of one exam that contain `q` (full content, not snippets). FTS5 trigram handles Korean
+ * substrings; queries shorter than 3 characters (trigram minimum) fall back to LIKE on chunks.
+ */
+function matchChunks(db: Db, examId: number, q: string, limit: number): ChunkMatch[] {
   if (Array.from(q).length >= 3) {
     const phrase = `"${q.replace(/"/g, '""')}"`;
-    const rows = all<{ content: string; material_id: number; title: string }>(
+    return all<ChunkMatch>(
       db,
       `SELECT materials_fts.content AS content, materials_fts.material_id AS material_id, m.title AS title
          FROM materials_fts
@@ -108,11 +106,10 @@ export function searchMaterials(
       examId,
       limit,
     );
-    return rows.map((r) => ({ materialId: r.material_id, title: r.title, snippet: makeSnippet(r.content, q) }));
   }
 
   const like = `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
-  const rows = all<{ content: string; material_id: number; title: string }>(
+  return all<ChunkMatch>(
     db,
     `SELECT c.content AS content, c.material_id AS material_id, m.title AS title
        FROM material_chunks c
@@ -124,7 +121,59 @@ export function searchMaterials(
     like,
     limit,
   );
-  return rows.map((r) => ({ materialId: r.material_id, title: r.title, snippet: makeSnippet(r.content, q) }));
+}
+
+/**
+ * Keyword search within one exam's materials, returning short snippets around the match.
+ */
+export function searchMaterials(
+  db: Db,
+  examId: number,
+  query: string,
+  limit = 5,
+): { materialId: number; title: string; snippet: string }[] {
+  const q = query.trim();
+  if (!q) return [];
+  return matchChunks(db, examId, q, limit).map((r) => ({
+    materialId: r.material_id,
+    title: r.title,
+    snippet: makeSnippet(r.content, q),
+  }));
+}
+
+export interface MaterialChunk {
+  materialId: number;
+  title: string;
+  content: string;
+}
+
+/**
+ * Full chunk texts of one exam's materials.
+ * - With `query`: chunks that match it (same matching as searchMaterials). May be empty.
+ * - Without `query` (or blank): every chunk of the exam, ordered by material then chunk sequence.
+ * Callers decide the fallback when a query finds nothing.
+ */
+export function getMaterialChunks(
+  db: Db,
+  examId: number,
+  opts: { query?: string; limit?: number } = {},
+): MaterialChunk[] {
+  const limit = opts.limit ?? 200;
+  const q = opts.query?.trim() ?? '';
+  const rows = q
+    ? matchChunks(db, examId, q, limit)
+    : all<ChunkMatch>(
+        db,
+        `SELECT c.content AS content, c.material_id AS material_id, m.title AS title
+           FROM material_chunks c
+           JOIN materials m ON m.id = c.material_id
+          WHERE c.exam_id = ?
+          ORDER BY c.material_id, c.seq
+          LIMIT ?`,
+        examId,
+        limit,
+      );
+  return rows.map((r) => ({ materialId: r.material_id, title: r.title, content: r.content }));
 }
 
 export function listMaterials(db: Db, examId: number): Material[] {

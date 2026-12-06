@@ -2,7 +2,10 @@ import { NextResponse } from 'next/server';
 import type { ZodType } from 'zod';
 
 /** JSON error body: { error: "<Korean message>" }. */
-export function apiError(status: 400 | 404 | 409 | 500, message: string): NextResponse {
+export function apiError(
+  status: 400 | 401 | 404 | 409 | 429 | 500 | 502 | 504,
+  message: string,
+): NextResponse {
   return NextResponse.json({ error: message }, { status });
 }
 

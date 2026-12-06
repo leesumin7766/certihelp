@@ -4,6 +4,7 @@ import { countBySubject, getExam, getSubjectStats, listAttempts, listQuestions }
 import { getDb } from '@/lib/db';
 import { formatDateTime, formatPercent, MODE_LABEL } from '@/lib/format';
 import { parseId } from '@/lib/http';
+import { GeneratePanel } from './generate-panel';
 import { ImportForm } from './import-form';
 
 export const dynamic = 'force-dynamic';
@@ -173,6 +174,14 @@ export default async function ExamDashboardPage({ params }: { params: Promise<{ 
           </ul>
         </details>
         <ImportForm examId={examId} />
+      </section>
+
+      <section aria-labelledby="generate-heading" className="space-y-3">
+        <h2 id="generate-heading" className="text-lg font-semibold">
+          AI로 문제 만들기 (BYOK)
+        </h2>
+        <p className="text-sm text-slate-600">본인의 Anthropic API 키로 이 웹에서 바로 문제를 만듭니다. 선택 기능이며, 무료 방식은 MCP 도구를 쓰는 것입니다.</p>
+        <GeneratePanel examId={examId} subjects={exam.subjects} />
       </section>
 
       <section aria-labelledby="preview-heading" className="space-y-3">
