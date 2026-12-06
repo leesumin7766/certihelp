@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   openDb, createExam, saveQuestions, startAttempt, recordAnswer, finishAttempt,
-  getAttempt, listAttempts, type Db,
+  getAttempt, getAttemptQuestions, listAttempts, type Db,
 } from '../src/index';
 
 const mc = (subject: string, answer: number) => ({
@@ -66,5 +66,12 @@ describe('TC-CORE-07 attempts', () => {
     expect(full.answers[0].question.id).toBe(qIds[0]);
     expect(getAttempt(db, 99999)).toBeNull();
     expect(listAttempts(db, examId).map((a) => a.id)).toEqual([a2.id, a1.id]);
+  });
+
+  it('getAttemptQuestions returns all assigned questions in attempt order, including unanswered ones', () => {
+    const att = startAttempt(db, examId, 'mock', [qIds[2], qIds[0], qIds[3]]);
+    recordAnswer(db, att.id, qIds[0], 0);
+    expect(getAttemptQuestions(db, att.id).map((q) => q.id)).toEqual([qIds[2], qIds[0], qIds[3]]);
+    expect(getAttemptQuestions(db, 99999)).toEqual([]);
   });
 });

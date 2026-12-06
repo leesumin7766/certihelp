@@ -9,7 +9,7 @@ import {
   type SubjectStat,
 } from '../schema';
 import { all, assertExam, get, nowIso, tx } from './util';
-import { getQuestion } from './questions';
+import { getQuestion, type QuestionRow, toQuestion } from './questions';
 
 interface AttemptRow {
   id: number;
@@ -158,6 +158,18 @@ export function getAttempt(
     question: getQuestion(db, r.question_id)!,
   }));
   return { ...attempt, answers };
+}
+
+/** Every question assigned to the attempt, in attempt order, including unanswered ones. */
+export function getAttemptQuestions(db: Db, attemptId: number): Question[] {
+  return all<QuestionRow>(
+    db,
+    `SELECT q.* FROM attempt_questions aq
+       JOIN questions q ON q.id = aq.question_id
+      WHERE aq.attempt_id = ?
+      ORDER BY aq.position`,
+    attemptId,
+  ).map(toQuestion);
 }
 
 export function listAttempts(db: Db, examId: number, limit = 10): Attempt[] {
