@@ -223,9 +223,37 @@ claude mcp add certihelp -- node apps/mcp/dist/index.js
 
 ```bash
 npm install
-npm test
+npm run build      # MCP 서버 dist 생성 + 웹 빌드
 npm run dev        # 웹: http://localhost:3000
 ```
+
+테스트:
+
+```bash
+npm test           # core + mcp 단위/통합 테스트 (Vitest)
+npm run typecheck
+npm run e2e        # 웹 E2E (Playwright, 처음 한 번: npx playwright install chromium)
+```
+
+MCP 연결 방법은 [`apps/mcp/README.md`](apps/mcp/README.md)를 참고하세요.
+
+## 진행 현황
+
+| 단계 | 상태 | 검증 |
+|---|---|---|
+| 0. 기반 (core) | ✅ 완료 | TC-CORE-01~10 (Vitest 46개) |
+| 1. MCP 서버 | ✅ 완료 | TC-MCP-01~08 (Vitest 21개) + 빌드된 서버로 실제 흐름 확인 |
+| 2. 웹 풀이 | ✅ 완료 | TC-WEB-01~08 (Playwright) |
+| 3. 요약본 PDF | ✅ 완료 | TC-PDF-01~02 |
+| 4. BYOK API | ✅ 완료 | TC-BYOK-01~04 (모의 Anthropic 서버) |
+| 5. 원격 MCP | 예정 | Claude Desktop 실제 연결 확인 포함 |
+| 6. 의미 검색 | 예정 | |
+
+### 알려진 한계 (개선 예정)
+- 모의고사 도중 새로고침하면 이어 풀기가 아니라 새 응시가 시작됨
+- 중간에 나간 응시는 "진행 중"으로 남음
+- JSON 가져오기 거절 사유가 영어로 표시됨 (core 검증 메시지)
+- PDF 한글 글꼴은 사용자 PC에 설치된 글꼴(맑은 고딕 등)을 사용
 
 ## 주의 사항
 
