@@ -4,22 +4,47 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { answerLabel } from '@/lib/format';
-import type { AnswerResult, Selected, StartAttemptResult } from '@/lib/types';
+import type { AnswerResult, AttemptDetailResult, Selected } from '@/lib/types';
 
 interface Props {
   examId: number;
-  data: StartAttemptResult;
+  data: AttemptDetailResult;
   wrong: boolean;
+}
+
+/**
+ * Where a (possibly resumed) practice attempt starts: the first unanswered question. Practice is
+ * sequential, so the answered ones come first. If everything is answered, stay on the last one.
+ * Answered questions carry their verdict, so the last one shows its result again.
+ */
+function seedPractice(questions: AttemptDetailResult['questions'], answers: AttemptDetailResult['answers']) {
+  const answered = new Map(answers.filter((a) => a.selected !== null).map((a) => [a.questionId, a]));
+  const firstOpen = questions.findIndex((q) => !answered.has(q.id));
+  const index = firstOpen === -1 ? Math.max(questions.length - 1, 0) : firstOpen;
+  const q = questions[index];
+  const rec = q ? answered.get(q.id) : undefined;
+  const selected = rec?.selected ?? null;
+  return {
+    index,
+    choice: rec && q?.type === 'multiple_choice' && typeof selected === 'number' ? selected : null,
+    draft: rec && q?.type === 'short_answer' && typeof selected === 'string' ? selected : '',
+    result:
+      rec && rec.isCorrect !== undefined && rec.answer !== undefined
+        ? { isCorrect: rec.isCorrect, answer: rec.answer, explanation: rec.explanation ?? '' }
+        : null,
+    correctCount: [...answered.values()].filter((a) => a.isCorrect === true).length,
+  };
 }
 
 export function PracticeSession({ examId, data, wrong }: Props) {
   const router = useRouter();
   const questions = data.questions;
-  const [index, setIndex] = useState(0);
-  const [choice, setChoice] = useState<number | null>(null);
-  const [draft, setDraft] = useState('');
-  const [result, setResult] = useState<AnswerResult | null>(null);
-  const [correctCount, setCorrectCount] = useState(0);
+  const [seed] = useState(() => seedPractice(data.questions, data.answers));
+  const [index, setIndex] = useState(seed.index);
+  const [choice, setChoice] = useState<number | null>(seed.choice);
+  const [draft, setDraft] = useState(seed.draft);
+  const [result, setResult] = useState<AnswerResult | null>(seed.result);
+  const [correctCount, setCorrectCount] = useState(seed.correctCount);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 

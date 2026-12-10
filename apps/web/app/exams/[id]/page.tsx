@@ -142,9 +142,17 @@ export default async function ExamDashboardPage({ params }: { params: Promise<{ 
                 <Link href={`/attempts/${a.id}`} className="font-medium text-indigo-700 hover:underline">
                   {MODE_LABEL[a.mode]} · {formatDateTime(a.startedAt)}
                 </Link>
-                <span className="text-slate-600">
-                  {a.score === null ? '진행 중' : `${a.score}점 (${a.correct}/${a.total})`}
-                </span>
+                {a.finishedAt === null ? (
+                  <Link
+                    href={`/exams/${examId}/solve?mode=${a.mode}`}
+                    data-testid="resume-link"
+                    className="font-medium text-indigo-700 hover:underline"
+                  >
+                    이어서 풀기
+                  </Link>
+                ) : (
+                  <span className="text-slate-600">{`${a.score}점 (${a.correct}/${a.total})`}</span>
+                )}
               </li>
             ))}
           </ul>

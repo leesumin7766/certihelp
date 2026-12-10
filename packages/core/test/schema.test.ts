@@ -53,7 +53,7 @@ describe('TC-CORE-04 invalid questions are rejected', () => {
   it('rejects answer out of range with a readable message', () => {
     const r = validateQuestion(mc({ answer: 7 }));
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error).toContain('answer 7 is out of range (0-3)');
+    if (!r.ok) expect(r.error).toContain('answer: 정답 번호(7)가 보기 범위(0-3)를 벗어났습니다');
   });
 
   it('rejects an empty question', () => {
@@ -70,5 +70,43 @@ describe('TC-CORE-04 invalid questions are rejected', () => {
 
   it('rejects a non-object input', () => {
     expect(validateQuestion('nope').ok).toBe(false);
+  });
+});
+
+describe('TC-CORE-04 rejection reasons are Korean and name the field', () => {
+  // Every case must be Hangul-only in its wording: no zod default English leaks through.
+  const ENGLISH_LEAK = /\b(must|expected|Invalid|received|too_small|too_big|is required|invalid)\b/i;
+
+  const cases: [string, Record<string, unknown> | string, RegExp][] = [
+    ['choices count', { choices: ['only'], answer: 0 }, /^choices: 객관식 보기는 2~6개여야 합니다 \(현재 1개\)$/],
+    ['too many choices', { choices: ['a', 'b', 'c', 'd', 'e', 'f', 'g'], answer: 0 }, /^choices: 객관식 보기는 2~6개여야 합니다 \(현재 7개\)$/],
+    ['empty choice', { choices: ['a', '  ', 'c'], answer: 0 }, /^choices\[1\]: 보기 내용이 비어 있습니다$/],
+    ['answer out of range', { answer: 7 }, /^answer: 정답 번호\(7\)가 보기 범위\(0-3\)를 벗어났습니다$/],
+    ['answer not an index', { answer: 'abc' }, /^answer: 객관식 정답은 보기 번호/],
+    ['missing answer', { answer: undefined }, /^answer: 정답\(answer\)이 없습니다$/],
+    ['empty question', { question: '   ' }, /^question: 문제 내용이 비어 있습니다$/],
+    ['missing question', { question: undefined }, /^question: 필수 항목입니다$/],
+    ['invalid type', { type: 'essay' }, /^type: multiple_choice 또는 short_answer여야 합니다$/],
+    ['invalid difficulty', { difficulty: 'extreme' }, /^difficulty: easy, medium, hard 중 하나여야 합니다$/],
+    ['wrong explanation type', { explanation: 42 }, /^explanation: 문자열 형식이어야 합니다$/],
+    ['missing subject', { subject: undefined }, /^subject: 필수 항목입니다$/],
+    ['empty subject', { subject: ' ' }, /^subject: 과목이 비어 있습니다$/],
+    ['not an object', 'nope', /^문제 항목: 객체 형식이어야 합니다$/],
+  ];
+
+  it.each(cases)('%s', (_name, over, expected) => {
+    const raw = typeof over === 'string' ? over : mc(over);
+    const r = validateQuestion(raw);
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error).toMatch(expected);
+      expect(r.error).not.toMatch(ENGLISH_LEAK);
+    }
+  });
+
+  it('short_answer with an empty answer explains the requirement in Korean', () => {
+    const r = validateQuestion({ subject: '과목', type: 'short_answer', question: '문제', answer: '  ' });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toBe('answer: 주관식 정답은 비어 있지 않은 문자열이어야 합니다');
   });
 });

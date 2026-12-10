@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import {
   openDb, createExam, saveQuestions, startAttempt, recordAnswer, finishAttempt,
   getAttempt, getAttemptQuestions, listAttempts, type Db,
+  getActiveAttempt, abandonAttempt, getSubjectStats, getWrongAnswers,
 } from '../src/index';
 
 const mc = (subject: string, answer: number) => ({
@@ -75,3 +76,65 @@ describe('TC-CORE-07 attempts', () => {
     expect(getAttemptQuestions(db, 99999)).toEqual([]);
   });
 });
+
+describe('resume and abandon (v2)', () => {
+  let db: Db;
+  let examId: number;
+  let qIds: number[];
+  beforeEach(() => {
+    db = openDb(':memory:');
+    examId = createExam(db, { name: '시험' }).id;
+    qIds = saveQuestions(db, examId, [mc('A', 0), mc('A', 1), mc('B', 2)], 'mcp').saved.map((q) => q.id);
+  });
+
+  it('getActiveAttempt returns the newest unfinished attempt of the given mode only', () => {
+    expect(getActiveAttempt(db, examId, 'mock')).toBeNull();
+    const old = startAttempt(db, examId, 'mock', qIds);
+    const newer = startAttempt(db, examId, 'mock', qIds);
+    startAttempt(db, examId, 'practice', qIds);
+    expect(getActiveAttempt(db, examId, 'mock')?.id).toBe(newer.id);
+    expect(getActiveAttempt(db, examId, 'practice')?.id).not.toBe(old.id);
+
+    finishAttempt(db, newer.id);
+    expect(getActiveAttempt(db, examId, 'mock')?.id).toBe(old.id);
+  });
+
+  it('getActiveAttempt is scoped to the exam', () => {
+    startAttempt(db, examId, 'mock', qIds);
+    const other = createExam(db, { name: '다른 시험' }).id;
+    expect(getActiveAttempt(db, other, 'mock')).toBeNull();
+  });
+
+  it('abandonAttempt finishes without a score, hides it from listAttempts, and clears it as active', () => {
+    const att = startAttempt(db, examId, 'mock', qIds);
+    recordAnswer(db, att.id, qIds[0], 0);
+    const gone = abandonAttempt(db, att.id);
+    expect(gone.abandoned).toBe(true);
+    expect(gone.finishedAt).not.toBeNull();
+    expect(gone.score).toBeNull();
+    expect(listAttempts(db, examId)).toEqual([]);
+    expect(getActiveAttempt(db, examId, 'mock')).toBeNull();
+  });
+
+  it('abandoned answers still count for subject stats and wrong answers', () => {
+    const att = startAttempt(db, examId, 'practice', qIds);
+    recordAnswer(db, att.id, qIds[0], 3); // wrong
+    abandonAttempt(db, att.id);
+    const a = getSubjectStats(db, examId).find((s) => s.subject === 'A')!;
+    expect(a.answeredCount).toBe(1);
+    expect(a.correctRate).toBe(0);
+    expect(getWrongAnswers(db, examId).map((w) => w.question.id)).toEqual([qIds[0]]);
+  });
+
+  it('an abandoned or finished attempt cannot be abandoned again and answers are rejected', () => {
+    const att = startAttempt(db, examId, 'mock', qIds);
+    abandonAttempt(db, att.id);
+    expect(() => abandonAttempt(db, att.id)).toThrow(/already finished/);
+    expect(() => recordAnswer(db, att.id, qIds[0], 0)).not.toThrow(); // core records; the API layer enforces 409
+    const done = startAttempt(db, examId, 'mock', qIds);
+    finishAttempt(db, done.id);
+    expect(() => abandonAttempt(db, done.id)).toThrow(/already finished/);
+    expect(() => abandonAttempt(db, 99999)).toThrow(/not found/);
+  });
+});
+

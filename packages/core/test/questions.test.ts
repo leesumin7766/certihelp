@@ -28,7 +28,7 @@ describe('questions repo', () => {
     expect(saved).toHaveLength(2);
     expect(saved.every((q) => q.createdBy === 'mcp' && q.examId === examId)).toBe(true);
     expect(rejected.map((r) => r.index)).toEqual([1, 3]);
-    expect(rejected[0].error).toContain('answer 9 is out of range (0-2)');
+    expect(rejected[0].error).toContain('answer: 정답 번호(9)가 보기 범위(0-2)를 벗어났습니다');
     expect(rejected[1].error.length).toBeGreaterThan(0);
     expect(listQuestions(db, examId)).toHaveLength(2);
     expect(getQuestion(db, saved[0].id)).toEqual(saved[0]);

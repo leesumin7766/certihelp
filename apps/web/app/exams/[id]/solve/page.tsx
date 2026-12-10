@@ -1,8 +1,10 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { getExam } from '@certihelp/core';
+import { getActiveAttempt, getAttempt, getExam } from '@certihelp/core';
 import { getDb } from '@/lib/db';
+import { isAnsweredSelection } from '@/lib/attempt-view';
 import { parseId } from '@/lib/http';
+import type { ResumeInfo } from '@/lib/types';
 import { SolveSession } from './solve-session';
 
 export const dynamic = 'force-dynamic';
@@ -44,5 +46,22 @@ export default async function SolvePage({
   const count = Number.isInteger(countNum) && countNum >= 1 && countNum <= 100 ? countNum : undefined;
   const wrong = first(sp.wrong) === '1';
 
-  return <SolveSession examId={examId} mode={mode} subject={subject} count={count} wrong={wrong} />;
+  // An unfinished attempt of this mode can be continued. Wrong-note runs and ?new=1 always start fresh.
+  let resume: ResumeInfo | undefined;
+  if (!wrong && first(sp.new) !== '1') {
+    const active = getActiveAttempt(db, examId, mode);
+    if (active) {
+      const detail = getAttempt(db, active.id)!;
+      resume = {
+        attemptId: active.id,
+        startedAt: active.startedAt,
+        answered: detail.answers.filter((a) => isAnsweredSelection(a.selected)).length,
+        total: active.total ?? 0,
+      };
+    }
+  }
+
+  return (
+    <SolveSession examId={examId} mode={mode} subject={subject} count={count} wrong={wrong} resume={resume} />
+  );
 }

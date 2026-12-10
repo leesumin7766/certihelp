@@ -26,3 +26,26 @@ export interface AnswerResult {
   answer: number | string;
   explanation: string;
 }
+
+/** One answer already recorded on an unfinished attempt (returned by GET /api/attempts/[id]). */
+export interface RecordedAnswer {
+  questionId: number;
+  selected: Selected;
+  /** Practice only: answered questions are revealed, so the verdict and explanation come along. */
+  isCorrect?: boolean;
+  answer?: number | string;
+  explanation?: string;
+}
+
+/** Same shape as the start response, plus what was already answered. */
+export interface AttemptDetailResult extends StartAttemptResult {
+  answers: RecordedAnswer[];
+}
+
+/** Summary of an unfinished attempt, shown as the resume / restart choice on the solve page. */
+export interface ResumeInfo {
+  attemptId: number;
+  startedAt: string;
+  answered: number;
+  total: number;
+}

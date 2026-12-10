@@ -8,8 +8,9 @@ import {
   startAttempt,
 } from '@certihelp/core';
 import { getDb } from '@/lib/db';
+import { toPublic } from '@/lib/attempt-view';
 import { apiError, readBody, validate } from '@/lib/http';
-import type { PublicQuestion, StartAttemptResult } from '@/lib/types';
+import type { StartAttemptResult } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,18 +28,6 @@ const StartBody = z.object({
     .optional(),
   wrong: z.boolean().optional(),
 });
-
-/** Strips answer and explanation: those are only revealed by the answer endpoint (practice) or never (mock). */
-function toPublic(q: Question): PublicQuestion {
-  return {
-    id: q.id,
-    subject: q.subject,
-    type: q.type,
-    question: q.question,
-    choices: q.choices,
-    difficulty: q.difficulty,
-  };
-}
 
 function shuffle<T>(items: T[]): T[] {
   const a = [...items];

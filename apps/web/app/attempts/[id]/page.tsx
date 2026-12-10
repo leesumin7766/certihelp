@@ -67,7 +67,9 @@ export default async function AttemptResultPage({ params }: { params: Promise<{ 
             </span>
           </div>
         ) : (
-          <p className="mt-4 text-sm text-slate-600">아직 제출되지 않은 응시입니다.</p>
+          <p className="mt-4 text-sm text-slate-600">
+            {attempt.abandoned ? '중단된 응시입니다. 점수는 집계되지 않았습니다.' : '아직 제출되지 않은 응시입니다.'}
+          </p>
         )}
         <div className="mt-6 flex flex-wrap gap-3 text-sm">
           <Link href={`/exams/${exam.id}/wrong`} className="rounded-md border border-slate-300 px-4 py-2 font-medium hover:bg-slate-50">

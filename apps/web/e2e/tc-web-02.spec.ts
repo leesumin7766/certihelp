@@ -27,7 +27,7 @@ test.describe('TC-WEB-02', () => {
     const rejected = page.getByTestId('import-rejected');
     await expect(rejected).toHaveCount(1);
     await expect(rejected).toContainText('index 1');
-    await expect(rejected).toContainText('choices must have 2-6 items');
+    await expect(rejected).toContainText('객관식 보기는 2~6개여야 합니다');
 
     await expect(page.getByTestId('question-count')).toHaveText('3');
     await expect(page.getByTestId('subject-row')).toHaveCount(2);

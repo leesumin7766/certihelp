@@ -20,6 +20,7 @@ interface AttemptRow {
   score: number | null;
   correct: number | null;
   total: number | null;
+  abandoned: number;
 }
 
 function toAttempt(r: AttemptRow): Attempt {
@@ -32,6 +33,7 @@ function toAttempt(r: AttemptRow): Attempt {
     score: r.score,
     correct: r.correct,
     total: r.total,
+    abandoned: r.abandoned === 1,
   };
 }
 
@@ -73,6 +75,35 @@ export function startAttempt(db: Db, examId: number, mode: AttemptMode, question
 function getAttemptRow(db: Db, id: number): Attempt | null {
   const r = get<AttemptRow>(db, 'SELECT * FROM attempts WHERE id = ?', id);
   return r ? toAttempt(r) : null;
+}
+
+/** The newest unfinished attempt of this mode for the exam (the one a user can resume), or null. */
+export function getActiveAttempt(db: Db, examId: number, mode: AttemptMode): Attempt | null {
+  const r = get<AttemptRow>(
+    db,
+    `SELECT * FROM attempts
+      WHERE exam_id = ? AND mode = ? AND finished_at IS NULL AND abandoned = 0
+      ORDER BY id DESC LIMIT 1`,
+    examId,
+    mode,
+  );
+  return r ? toAttempt(r) : null;
+}
+
+/**
+ * Ends an unfinished attempt without scoring it ("새로 시작").
+ * The attempt is hidden from listAttempts (dashboard). Its recorded answers are NOT removed:
+ * they were real answers, so they keep counting in getSubjectStats and getWrongAnswers.
+ */
+export function abandonAttempt(db: Db, attemptId: number): Attempt {
+  const attempt = getAttemptRow(db, attemptId);
+  if (!attempt) throw new Error(`attempt not found: ${attemptId}`);
+  if (attempt.finishedAt) throw new Error(`attempt already finished: ${attemptId}`);
+  db.prepare('UPDATE attempts SET finished_at = ?, abandoned = 1 WHERE id = ? AND finished_at IS NULL').run(
+    nowIso(),
+    attemptId,
+  );
+  return getAttemptRow(db, attemptId)!;
 }
 
 export function recordAnswer(
@@ -172,10 +203,14 @@ export function getAttemptQuestions(db: Db, attemptId: number): Question[] {
   ).map(toQuestion);
 }
 
+/** Recent attempts for the dashboard. Abandoned attempts are hidden (see abandonAttempt). */
 export function listAttempts(db: Db, examId: number, limit = 10): Attempt[] {
-  return all<AttemptRow>(db, 'SELECT * FROM attempts WHERE exam_id = ? ORDER BY id DESC LIMIT ?', examId, limit).map(
-    toAttempt,
-  );
+  return all<AttemptRow>(
+    db,
+    'SELECT * FROM attempts WHERE exam_id = ? AND abandoned = 0 ORDER BY id DESC LIMIT ?',
+    examId,
+    limit,
+  ).map(toAttempt);
 }
 
 export function getSubjectStats(db: Db, examId: number): SubjectStat[] {

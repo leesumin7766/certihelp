@@ -31,14 +31,19 @@ export type ExamInput = z.input<typeof ExamInput>;
 
 // ---- Question ----
 
+// Question rejection reasons are Korean and always start with the field name ("answer: ...").
+// Explicit messages below cover the common cases; koreanIssue() maps zod's built-in issues.
+
 const RawQuestion = z.object({
-  subject: z.string().trim().min(1, 'subject is required'),
-  type: z.enum(QUESTION_TYPES, { error: 'type must be multiple_choice or short_answer' }),
-  question: z.string().trim().min(1, 'question must not be empty'),
+  subject: z.string().trim().min(1, 'subject: 과목이 비어 있습니다'),
+  type: z.enum(QUESTION_TYPES, { error: 'type: multiple_choice 또는 short_answer여야 합니다' }),
+  question: z.string().trim().min(1, 'question: 문제 내용이 비어 있습니다'),
   choices: z.array(z.string()).optional(),
-  answer: z.unknown().refine((v) => v !== undefined, 'answer is required'),
+  answer: z.unknown().refine((v) => v !== undefined, 'answer: 정답(answer)이 없습니다'),
   explanation: z.string().default(''),
-  difficulty: z.enum(DIFFICULTIES, { error: 'difficulty must be easy, medium or hard' }).default('medium'),
+  difficulty: z
+    .enum(DIFFICULTIES, { error: 'difficulty: easy, medium, hard 중 하나여야 합니다' })
+    .default('medium'),
   sourceRef: z.string().optional(),
   source_ref: z.string().optional(), // alias sent by AI clients
 });
@@ -57,29 +62,30 @@ export type QuestionInput = {
 };
 
 export const QuestionInput = RawQuestion.superRefine((q, ctx) => {
+  if (q.answer === undefined) return; // reported once by the `answer` refine above
   if (q.type === 'multiple_choice') {
     if (!q.choices) {
-      ctx.addIssue({ code: 'custom', message: 'choices is required for multiple_choice', path: ['choices'] });
+      ctx.addIssue({ code: 'custom', message: 'choices: 객관식 문제에는 보기(choices)가 필요합니다', path: ['choices'] });
       return;
     }
     const n = q.choices.length;
     if (n < 2 || n > 6) {
-      ctx.addIssue({ code: 'custom', message: `choices must have 2-6 items (got ${n})`, path: ['choices'] });
+      ctx.addIssue({ code: 'custom', message: `choices: 객관식 보기는 2~6개여야 합니다 (현재 ${n}개)`, path: ['choices'] });
       return;
     }
     q.choices.forEach((c, i) => {
-      if (c.trim() === '') ctx.addIssue({ code: 'custom', message: `choice ${i} is empty`, path: ['choices', i] });
+      if (c.trim() === '') ctx.addIssue({ code: 'custom', message: `choices[${i}]: 보기 내용이 비어 있습니다`, path: ['choices', i] });
     });
     let a: unknown = q.answer;
     if (typeof a === 'string' && /^\s*\d+\s*$/.test(a)) a = Number(a);
     if (typeof a !== 'number' || !Number.isInteger(a)) {
-      ctx.addIssue({ code: 'custom', message: 'answer must be an integer choice index (0-based) for multiple_choice', path: ['answer'] });
+      ctx.addIssue({ code: 'custom', message: 'answer: 객관식 정답은 보기 번호(0부터 시작하는 정수)여야 합니다', path: ['answer'] });
     } else if (a < 0 || a > n - 1) {
-      ctx.addIssue({ code: 'custom', message: `answer ${a} is out of range (0-${n - 1})`, path: ['answer'] });
+      ctx.addIssue({ code: 'custom', message: `answer: 정답 번호(${a})가 보기 범위(0-${n - 1})를 벗어났습니다`, path: ['answer'] });
     }
   } else {
     if (typeof q.answer !== 'string' || q.answer.trim() === '') {
-      ctx.addIssue({ code: 'custom', message: 'answer must be a non-empty string for short_answer', path: ['answer'] });
+      ctx.addIssue({ code: 'custom', message: 'answer: 주관식 정답은 비어 있지 않은 문자열이어야 합니다', path: ['answer'] });
     }
   }
 }).transform((q): QuestionInput => {
@@ -96,11 +102,63 @@ export const QuestionInput = RawQuestion.superRefine((q, ctx) => {
   };
 });
 
+/** The subset of a zod issue that koreanIssue() reads. */
+interface IssueLike {
+  code: string;
+  path?: readonly PropertyKey[];
+  input?: unknown;
+  expected?: unknown;
+  origin?: unknown;
+  minimum?: unknown;
+  maximum?: unknown;
+  inclusive?: unknown;
+  values?: unknown;
+}
+
+const TYPE_KO: Record<string, string> = {
+  string: '문자열',
+  number: '숫자',
+  boolean: '참/거짓 값',
+  array: '배열',
+  object: '객체',
+  int: '정수',
+};
+
+/** "answer", "choices[2]": the field the issue points at, or '' for the whole item. */
+function fieldLabel(path: readonly PropertyKey[] | undefined): string {
+  return (path ?? []).map((p, i) => (typeof p === 'number' ? `[${p}]` : i === 0 ? String(p) : `.${String(p)}`)).join('');
+}
+
+/** Korean message for zod's built-in issue codes (missing field, wrong type, range, enum). */
+export function koreanIssue(iss: IssueLike): string {
+  const label = fieldLabel(iss.path);
+  const pre = label ? `${label}: ` : '문제 항목: ';
+  switch (iss.code) {
+    case 'invalid_type':
+      if (iss.input === undefined) return `${pre}필수 항목입니다`;
+      return `${pre}${TYPE_KO[String(iss.expected)] ?? String(iss.expected)} 형식이어야 합니다`;
+    case 'too_small':
+      if (iss.origin === 'string') return Number(iss.minimum) <= 1 ? `${pre}비어 있습니다` : `${pre}${iss.minimum}자 이상이어야 합니다`;
+      if (iss.origin === 'array') return `${pre}${iss.minimum}개 이상이어야 합니다`;
+      return iss.inclusive === false ? `${pre}${iss.minimum}보다 커야 합니다` : `${pre}${iss.minimum} 이상이어야 합니다`;
+    case 'too_big':
+      if (iss.origin === 'string') return `${pre}${iss.maximum}자 이하여야 합니다`;
+      if (iss.origin === 'array') return `${pre}${iss.maximum}개 이하여야 합니다`;
+      return iss.inclusive === false ? `${pre}${iss.maximum}보다 작아야 합니다` : `${pre}${iss.maximum} 이하여야 합니다`;
+    case 'invalid_value':
+      return `${pre}허용되지 않은 값입니다 (허용: ${(iss.values as unknown[] | undefined)?.map(String).join(', ') ?? ''})`;
+    default:
+      return `${pre}올바르지 않은 값입니다`;
+  }
+}
+
 /** Validates one raw question (any AI client's JSON). Never throws. */
 export function validateQuestion(raw: unknown): { ok: true; value: QuestionInput } | { ok: false; error: string } {
-  const r = QuestionInput.safeParse(raw);
+  // Per-parse error map: applies only to this call, so other schemas keep zod's wording.
+  const r = QuestionInput.safeParse(raw, { error: (iss) => koreanIssue(iss as IssueLike) });
   if (r.success) return { ok: true, value: r.data };
-  return { ok: false, error: formatIssues(r.error) };
+  // Messages already carry the field name, so join them as-is (no path prefix).
+  return { ok: false, error: r.error.issues.map((i) => i.message).join('; ') };
 }
 
 // ---- Summary ----
@@ -154,6 +212,8 @@ export interface Attempt {
   score: number | null;
   correct: number | null;
   total: number | null;
+  /** Abandoned attempts are finished without a score; their answers still count in stats. */
+  abandoned: boolean;
 }
 
 export interface AttemptAnswer {

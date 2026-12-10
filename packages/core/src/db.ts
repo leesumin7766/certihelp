@@ -8,8 +8,10 @@ export type Db = DatabaseSync;
 const here = dirname(fileURLToPath(import.meta.url)); // <repo>/packages/core/src
 const DEFAULT_DB_PATH = resolve(here, '../../../data/certihelp.db');
 
+type Migration = string | ((db: Db) => void);
+
 /** Ordered migrations. Index i upgrades user_version i -> i+1. Never edit a shipped entry. */
-const MIGRATIONS: string[] = [
+const MIGRATIONS: Migration[] = [
   `
   CREATE TABLE IF NOT EXISTS exams (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -100,7 +102,19 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX IF NOT EXISTS idx_summaries_exam ON summaries(exam_id);
   `,
+  // v2: attempts can be abandoned ("새로 시작") instead of left "진행 중" forever.
+  // Databases created before this version have no column; the check makes the step safe to re-run.
+  (db) => {
+    if (!hasColumn(db, 'attempts', 'abandoned')) {
+      db.exec('ALTER TABLE attempts ADD COLUMN abandoned INTEGER NOT NULL DEFAULT 0 CHECK (abandoned IN (0, 1))');
+    }
+  },
 ];
+
+function hasColumn(db: Db, table: string, column: string): boolean {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+  return cols.some((c) => c.name === column);
+}
 
 /** Opens (and creates if needed) the database and runs migrations. */
 export function openDb(path?: string): Db {
@@ -123,7 +137,9 @@ export function migrate(db: Db): void {
   for (let v = current; v < MIGRATIONS.length; v++) {
     db.exec('BEGIN');
     try {
-      db.exec(MIGRATIONS[v]);
+      const step = MIGRATIONS[v];
+      if (typeof step === 'string') db.exec(step);
+      else step(db);
       db.exec(`PRAGMA user_version = ${v + 1}`);
       db.exec('COMMIT');
     } catch (err) {

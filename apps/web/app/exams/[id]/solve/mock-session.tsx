@@ -3,10 +3,11 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { formatClock } from '@/lib/format';
-import type { Selected, StartAttemptResult } from '@/lib/types';
+import type { AttemptDetailResult, RecordedAnswer, Selected } from '@/lib/types';
 
 interface Props {
-  data: StartAttemptResult;
+  /** A fresh attempt (no answers yet) or an unfinished one being continued. */
+  data: AttemptDetailResult;
 }
 
 /** Raw input per question: a choice index (multiple choice) or the typed text (short answer). */
@@ -22,6 +23,18 @@ function normalize(raw: Raw | undefined): Selected | undefined {
   return raw;
 }
 
+/** Restores what was already answered when continuing an attempt. Cleared short answers (null) are unanswered. */
+function seedFrom(answers: RecordedAnswer[]): { raw: Record<number, Raw>; saved: Record<number, Selected | undefined> } {
+  const raw: Record<number, Raw> = {};
+  const saved: Record<number, Selected | undefined> = {};
+  for (const a of answers) {
+    if (a.selected === null) continue;
+    raw[a.questionId] = a.selected;
+    saved[a.questionId] = a.selected; // already on the server: do not send again
+  }
+  return { raw, saved };
+}
+
 export function MockSession({ data }: Props) {
   const router = useRouter();
   const questions = data.questions;
@@ -35,8 +48,9 @@ export function MockSession({ data }: Props) {
   const [submitting, setSubmitting] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
-  const answersRef = useRef<Record<number, Raw>>({});
-  const savedRef = useRef<Record<number, Selected | undefined>>({});
+  const [seed] = useState(() => seedFrom(data.answers));
+  const answersRef = useRef<Record<number, Raw>>(seed.raw);
+  const savedRef = useRef<Record<number, Selected | undefined>>(seed.saved);
   const queueRef = useRef<Promise<void>>(Promise.resolve());
   const submittedRef = useRef(false);
 

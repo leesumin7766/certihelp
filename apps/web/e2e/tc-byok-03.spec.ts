@@ -39,7 +39,7 @@ test.describe('TC-BYOK-03', () => {
     await expect(result).toContainText('2개 생성·저장, 1개 거절');
     const rejected = page.getByTestId('byok-rejected');
     await expect(rejected).toContainText('index 2');
-    await expect(rejected).toContainText('choices must have 2-6 items');
+    await expect(rejected).toContainText('객관식 보기는 2~6개여야 합니다');
 
     // Saved questions show on the dashboard.
     await expect(page.getByTestId('question-count')).toHaveText('2');
