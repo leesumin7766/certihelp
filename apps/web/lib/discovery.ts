@@ -1,7 +1,7 @@
 import 'server-only';
 import { oauthProviderAuthServerMetadata, oauthProviderOpenIdConfigMetadata } from '@better-auth/oauth-provider';
 import { oauthProviderResourceClient } from '@better-auth/oauth-provider/resource-client';
-import { auth, mcpResourceUrl } from './auth';
+import { getAuth, mcpResourceUrl } from './auth';
 import { CORS_HEADERS } from './cors';
 
 /**
@@ -10,19 +10,21 @@ import { CORS_HEADERS } from './cors';
  */
 
 /** RFC 8414 authorization server metadata (issuer = Better Auth base URL, e.g. http://host/api/auth). */
-export const authServerMetadata = oauthProviderAuthServerMetadata(auth, { headers: CORS_HEADERS });
+export function authServerMetadata(req: Request): Promise<Response> {
+  return oauthProviderAuthServerMetadata(getAuth(), { headers: CORS_HEADERS })(req);
+}
 
 /** OpenID Connect discovery document for the same issuer. */
-export const openIdConfigMetadata = oauthProviderOpenIdConfigMetadata(auth, { headers: CORS_HEADERS });
-
-const resourceClient = oauthProviderResourceClient(auth);
+export function openIdConfigMetadata(req: Request): Promise<Response> {
+  return oauthProviderOpenIdConfigMetadata(getAuth(), { headers: CORS_HEADERS })(req);
+}
 
 /**
  * RFC 9728 protected resource metadata of the MCP endpoint: its resource identifier and the authorization server
  * that issues tokens for it. `scopes_supported` omits `openid`, which only the authorization server uses.
  */
 export async function protectedResourceMetadata(): Promise<Response> {
-  const body = await resourceClient.getActions().getProtectedResourceMetadata({
+  const body = await oauthProviderResourceClient(getAuth()).getActions().getProtectedResourceMetadata({
     resource: mcpResourceUrl(),
     scopes_supported: ['profile', 'email', 'offline_access'],
     bearer_methods_supported: ['header'],

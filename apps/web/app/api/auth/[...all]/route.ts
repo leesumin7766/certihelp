@@ -1,10 +1,8 @@
 import { toNextJsHandler } from 'better-auth/next-js';
-import { auth } from '@/lib/auth';
+import { getAuth } from '@/lib/auth';
 import { preflight, withCors } from '@/lib/cors';
 
 export const dynamic = 'force-dynamic';
-
-const handlers = toNextJsHandler(auth);
 
 /** OAuth endpoints that browser-based MCP clients call directly (metadata, registration, token exchange, keys). */
 function needsCors(req: Request): boolean {
@@ -20,12 +18,12 @@ function needsCors(req: Request): boolean {
 }
 
 export async function GET(req: Request) {
-  const res = await handlers.GET(req);
+  const res = await toNextJsHandler(getAuth()).GET(req);
   return needsCors(req) ? withCors(res) : res;
 }
 
 export async function POST(req: Request) {
-  const res = await handlers.POST(req);
+  const res = await toNextJsHandler(getAuth()).POST(req);
   return needsCors(req) ? withCors(res) : res;
 }
 

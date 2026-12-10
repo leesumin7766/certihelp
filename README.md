@@ -118,7 +118,8 @@ certihelp/
 - **claude.ai**: 설정 → 커넥터 → 커스텀 커넥터 추가 → MCP 주소 입력 → 로그인 → 연결 허용
 - **ChatGPT**: 설정 → 앱/커넥터 → 개발자 모드 → 같은 MCP 주소로 커넥터 추가 → 로그인 → 허용
 - **로컬 점검**: `npx @modelcontextprotocol/inspector`를 실행하고 전송 방식 `Streamable HTTP`, 주소 `http://localhost:3000/api/mcp`를 입력한 뒤 인증 흐름을 따릅니다.
-- **배포(Vercel) 환경 변수**: `BETTER_AUTH_URL`(배포 주소, 발급자와 토큰 대상 주소의 기준), `BETTER_AUTH_SECRET`(필수), `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`.
+- **배포(Vercel) 환경 변수**: `BETTER_AUTH_URL`(선택. 배포 주소, 발급자와 토큰 대상 주소의 기준. 비우면 Vercel 운영 도메인), `BETTER_AUTH_SECRET`(필수), `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`.
+- **배포 절차**: Vercel과 Turso 설정, 첫 실행, 커넥터 연결, 문제 해결은 [`docs/DEPLOY.md`](docs/DEPLOY.md)를 참고하세요. 배포 후 `node scripts/check-deploy.mjs https://<배포 도메인>`으로 엔드포인트를 점검합니다.
 
 ### Claude Desktop / Claude Code 연결 (로컬)
 
@@ -249,6 +250,9 @@ claude mcp add certihelp -- node apps/mcp/dist/index.js
 - **TC-PDF-01** 요약본 페이지가 마크다운(제목, 목록, 표)을 렌더링
 - **TC-PDF-02** 인쇄용 PDF 생성 시 네비게이션 등 UI가 숨겨지고 한글이 깨지지 않음
 
+### TC-DEPLOY (apps/web, Playwright)
+- **TC-DEPLOY-01** 배포 점검 스크립트(`scripts/check-deploy.mjs`)가 실행 중인 서버에서 모든 항목을 통과 (웹 응답, MCP 401 챌린지, 보호 리소스·인증 서버 메타데이터, JWKS, CORS 프리플라이트)
+
 ### TC-BYOK
 - **TC-BYOK-01** API 키가 없으면 생성 버튼 대신 설정 안내 표시
 - **TC-BYOK-02** 키는 localStorage에만 저장되고 서버 DB에는 저장되지 않음
@@ -274,7 +278,7 @@ npm run dev        # 웹: http://localhost:3000
 | `TURSO_DATABASE_URL` | 원격 Turso DB 주소 (`libsql://...`). 설정하면 로컬 파일 대신 사용 |
 | `TURSO_AUTH_TOKEN` | Turso 인증 토큰 (원격 DB일 때 필요) |
 | `BETTER_AUTH_SECRET` | 로그인 세션 서명 키. 배포(Vercel)에서는 필수, 개발 환경에서는 없으면 고정 개발용 키를 씁니다 (경고 출력) |
-| `BETTER_AUTH_URL` | 웹 앱의 주소. 기본 `http://localhost:3000`. 원격 MCP의 발급자·토큰 대상 주소가 되므로 배포에서는 실제 배포 주소로 설정 |
+| `BETTER_AUTH_URL` | 웹 앱의 주소. 기본 `http://localhost:3000`. 원격 MCP의 발급자·토큰 대상 주소가 되므로 배포에서 비워 두면 Vercel 운영 도메인(`VERCEL_PROJECT_PRODUCTION_URL`)을 씀. 커스텀 도메인이면 직접 설정 |
 
 우선순위: `CERTIHELP_DB_URL` → `TURSO_DATABASE_URL` → `CERTIHELP_DB`(이전 버전의 파일 경로, 그대로 동작) → 기본 파일.
 
@@ -299,6 +303,7 @@ MCP 서버는 DB의 계정 하나를 대신합니다. 계정이 여러 개면 `C
 | 4. BYOK API | ✅ 완료 | TC-BYOK-01~04 (모의 Anthropic 서버) |
 | 5b. 사용자 계정 | ✅ 완료 | TC-AUTH-01~03, TC-MCP-09 |
 | 5c. 원격 MCP | ✅ 완료 (엔드포인트·OAuth 흐름 자동 검증) | TC-REMOTE-01~04 (Playwright). 실제 claude.ai·ChatGPT 연결은 배포 후 직접 확인 필요 |
+| 5d. 배포 준비 | ✅ 완료 (배포 확인 대기) | TC-DEPLOY-01 (`scripts/check-deploy.mjs`). 빌드가 DB에 접근하지 않음. 실제 Vercel 배포와 커넥터 연결은 [`docs/DEPLOY.md`](docs/DEPLOY.md)대로 진행 후 확인 |
 | 6. 의미 검색 | 예정 | |
 
 ### 알려진 한계 (개선 예정)

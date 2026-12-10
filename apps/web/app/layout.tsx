@@ -5,6 +5,10 @@ import './globals.css';
 import { getCurrentUser } from '@/lib/session';
 import { SignOutButton } from './sign-out-button';
 
+// The header reads the signed-in user on every request. Keeping the layout dynamic also keeps `next build` from
+// prerendering it (for /_not-found), which would otherwise start Better Auth against the database.
+export const dynamic = 'force-dynamic';
+
 export const metadata: Metadata = {
   title: 'CertiHelp',
   description: 'AI 자격증 시험 준비 도우미',

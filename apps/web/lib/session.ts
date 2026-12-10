@@ -2,7 +2,7 @@ import 'server-only';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { NextResponse } from 'next/server';
-import { auth } from './auth';
+import { getAuth } from './auth';
 
 /** Set by proxy.ts on every request: the path and query being served. Used to build ?next= for redirects. */
 export const PATH_HEADER = 'x-certihelp-path';
@@ -15,7 +15,7 @@ export interface SessionUser {
 
 /** The signed-in user, or null. Checks the session on the server (the proxy only checks that a cookie exists). */
 export async function getCurrentUser(): Promise<SessionUser | null> {
-  const session = await auth.api.getSession({ headers: await headers() });
+  const session = await getAuth().api.getSession({ headers: await headers() });
   if (!session) return null;
   const { id, name, email } = session.user;
   return { id, name, email };

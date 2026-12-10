@@ -15,14 +15,18 @@ import { LibsqlDialect } from './libsql-dialect';
 
 /**
  * Public origin of the web app, without a trailing slash. It is the issuer and the MCP resource base, so a deployment
- * must not fall back to localhost: on Vercel BETTER_AUTH_URL is required.
+ * must not fall back to localhost. Order: BETTER_AUTH_URL, then Vercel's production domain
+ * (VERCEL_PROJECT_PRODUCTION_URL, set by Vercel at build and run time), then localhost outside Vercel.
  */
 export function publicOrigin(): string {
   const configured = process.env.BETTER_AUTH_URL?.trim();
-  if (!configured && process.env.VERCEL === '1') {
+  if (configured) return configured.replace(/\/+$/, '');
+  const vercelProduction = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim();
+  if (vercelProduction) return `https://${vercelProduction.replace(/^https?:\/\//, '').replace(/\/+$/, '')}`;
+  if (process.env.VERCEL === '1') {
     throw new Error('BETTER_AUTH_URL is not set. Set it to the deployed address, for example https://certihelp.example.com.');
   }
-  return (configured || 'http://localhost:3000').replace(/\/+$/, '');
+  return 'http://localhost:3000';
 }
 
 /** The protected resource: the remote MCP endpoint. Access tokens carry it as `aud` (RFC 8707 `resource`). */
@@ -102,8 +106,22 @@ function createAuth() {
   });
 }
 
-type Auth = ReturnType<typeof createAuth>;
+export type Auth = ReturnType<typeof createAuth>;
 const cache = globalThis as typeof globalThis & { __certihelpAuth?: Auth };
 
-/** Cached on globalThis so dev hot reloads do not open a new client each time. */
-export const auth: Auth = (cache.__certihelpAuth ??= createAuth());
+/**
+ * The Better Auth instance, created on first use (at request time). Constructing it runs the oauth-provider plugin's
+ * startup seed against the database, so it must never happen at import time: `next build` evaluates route modules,
+ * and on Vercel that would connect to the production database. Cached on globalThis for dev hot reloads.
+ */
+export function getAuth(): Auth {
+  return (cache.__certihelpAuth ??= createAuth());
+}
+
+// Env-only checks, so a Vercel build fails fast without touching the database. (No DB access happens at import.)
+if (process.env.VERCEL === '1') {
+  publicOrigin();
+  if (!process.env.BETTER_AUTH_SECRET?.trim()) {
+    throw new Error('BETTER_AUTH_SECRET is not set. Add it to the project environment variables before deploying.');
+  }
+}
