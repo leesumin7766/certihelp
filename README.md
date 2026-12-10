@@ -1,5 +1,7 @@
 # CertiHelp — AI 자격증 시험 준비 도우미
 
+[![CI](https://github.com/leesumin7766/certihelp/actions/workflows/ci.yml/badge.svg)](https://github.com/leesumin7766/certihelp/actions/workflows/ci.yml)
+
 시험 자료를 넣으면 AI가 **문제은행**을 만들고, 사용자는 **실제 CBT 시험과 같은 화면**에서 문제를 풀고,
 오답노트·통계·요약본 PDF로 복습하는 웹 서비스입니다.
 
@@ -152,16 +154,16 @@ claude mcp add certihelp -- node apps/mcp/dist/index.js
 | 경로 | 기능 |
 |---|---|
 | `/` | 시험 목록, 시험 등록 |
-| `/exams/[id]` | 시험 대시보드: 과목별 문제 수, 정답률, 최근 응시 기록, 문제 JSON 가져오기 |
+| `/exams/[id]` | 시험 대시보드: 과목별 문제 수, 정답률, 최근 응시 기록, 문제 JSON 가져오기. 소유자는 시험 정보를 수정하거나 시험을 삭제(이름 입력 확인)하고, 문제 목록에서 문제를 수정·삭제 |
 | `/exams/[id]/solve?mode=practice` | 연습 모드: 한 문제씩 풀고 즉시 정답·해설 확인 |
 | `/exams/[id]/solve?mode=mock` | 모의고사 모드: CBT 형식(타이머, 문항 번호판, 답안 표시, 제출 후 일괄 채점) |
 | `/attempts/[id]` | 채점 결과: 점수, 합격 여부, 문항별 정오와 해설 |
 | `/exams/[id]/wrong` | 오답노트: 틀린 문제만 다시 풀기 |
-| `/exams/[id]/summaries` | 요약본 목록·보기, PDF 다운로드 (브라우저 인쇄 기반) |
+| `/exams/[id]/summaries` | 요약본 목록·보기, PDF 다운로드 (브라우저 인쇄 기반). 요약본 화면에서 삭제 가능 |
 | `/sign-in`, `/sign-up` | 이메일·비밀번호 로그인과 회원가입. 모든 화면과 API는 로그인이 필요하며, 시험·응시·문제·요약본은 소유자만 볼 수 있음 |
 | `/consent` | 원격 MCP 연결 허용 화면 (OAuth 동의). 로그인된 사용자만 열림 |
-| `/settings` | (선택) BYOK API 키 설정 — 키는 브라우저 localStorage에만 저장, 서버 DB에는 저장하지 않음 |
-| `/admin` | 관리자 전용 (그 외 사용자는 404). 사용자 수·시험 수·문제 수·응시 수 요약과 사용자 목록: 역할 변경(user↔admin), 삭제. 시험 내용은 보이지 않음(개수만) |
+| `/settings` | 계정: 비밀번호 변경(다른 기기 로그인 해제), 계정 삭제(이메일·비밀번호 확인, 시험·문제·응시 기록 등 모든 데이터 함께 삭제). (선택) BYOK API 키 설정 — 키는 브라우저 localStorage에만 저장, 서버 DB에는 저장하지 않음 |
+| `/admin` | 관리자 전용 (그 외 사용자는 404). 사용자 수·시험 수·문제 수·응시 수 요약과 사용자 목록: 역할 변경(user↔admin), 삭제. 시험 내용은 보이지 않음(개수만). 상단 메뉴 이름은 "관리 페이지" |
 
 ## 개발 순서 (로드맵)
 
@@ -213,6 +215,7 @@ claude mcp add certihelp -- node apps/mcp/dist/index.js
 - **TC-CORE-09** 오답 목록: 최근 답이 오답인 문제만 포함, 이후 맞히면 제외
 - **TC-CORE-10** 요약본 저장·조회·목록
 - **TC-CORE-12** 역할 조회, 사용자별 개수 목록, 사용자 삭제 시 모든 테이블에서 그 사용자의 행이 0개(FTS 색인 포함), 다른 사용자 데이터는 그대로
+- **TC-CORE-13** 콘텐츠 관리(소유자만): 시험 부분 수정, 시험 삭제 시 모든 테이블(FTS 포함)에서 행 0개, 문제 수정은 같은 검증 규칙(한국어 사유)을 따르고 잘못된 수정은 저장되지 않음, 문제 삭제 시 답안 행도 삭제되며 응시의 점수는 유지, 요약본 삭제. 다른 사용자는 모두 거부
 
 ### TC-MCP (apps/mcp)
 - **TC-MCP-01** 서버가 도구 9개와 프롬프트 2개를 노출
@@ -252,9 +255,25 @@ claude mcp add certihelp -- node apps/mcp/dist/index.js
 - **TC-AUTH-05** 로그인 화면에서 로그인하면 `/`에 도착하고 상단에 이름과 로그아웃이 보임 (로그인 직후 이전 화면에 머무르던 문제 회귀 방지)
 
 ### TC-ADMIN (apps/web, Playwright)
-- **TC-ADMIN-01** 관리자는 상단 "관리자" 메뉴로 `/admin`에 들어가 요약과 사용자 표를 봄. 일반 사용자는 `/admin`이 404이고 관리자 API는 403
+- **TC-ADMIN-01** 관리자는 상단 "관리 페이지" 메뉴로 `/admin`에 들어가 요약과 사용자 표를 봄. 일반 사용자는 `/admin`이 404이고 관리자 API는 403
 - **TC-ADMIN-02** 관리자가 새 사용자를 관리자로 올렸다가 되돌림. 자기 자신의 역할은 버튼이 비활성화되고 API도 400
 - **TC-ADMIN-03** 시험·문제·응시가 있는 사용자를 관리자가 삭제하면 목록에서 사라지고, 그 사용자의 세션은 로그인 화면으로 보내지며 API는 401
+
+### TC-MANAGE (apps/web, Playwright: 콘텐츠 관리, 소유자만)
+- **TC-MANAGE-01** 시험 정보(이름, 과목, 제한시간, 합격 점수)를 수정하면 대시보드와 시험 목록에 반영
+- **TC-MANAGE-02** 문제 수정: 정답 번호가 범위를 벗어나면 한국어 사유가 표시되고 저장되지 않음, 올바른 수정은 저장. 문제 삭제 후 문제 수 감소
+- **TC-MANAGE-03** 시험 삭제는 시험 이름을 정확히 입력해야 버튼이 켜짐. 삭제 후 목록에서 사라지고 주소는 404
+- **TC-MANAGE-04** 요약본 삭제 확인 후 목록으로 돌아가고 목록에서 사라짐
+
+### TC-ACCOUNT (apps/web, Playwright)
+- **TC-ACCOUNT-01** 비밀번호 변경: 현재 비밀번호가 틀리면 한국어 오류. 변경 후 이전 비밀번호로는 로그인 실패, 새 비밀번호로는 성공
+- **TC-ACCOUNT-02** 계정 삭제: 비밀번호가 틀리면 거부. 삭제 후 로그인 화면으로 이동하고 세션이 없어지며 같은 계정으로 로그인 실패
+
+### TC-UI (apps/web, Playwright)
+- **TC-UI-01** 관리자 상단 메뉴에 "관리 페이지" 링크가 정확히 하나, 일반 사용자에게는 없음. 관리자 표의 헤더가 줄바꿈되지 않음(1280px, 390px), 역할 배지가 한 줄
+
+### TC-SMOKE (apps/web, Playwright → scripts/smoke-prod.mjs)
+- **TC-SMOKE-01** 배포 후 점검 스크립트(`scripts/smoke-prod.mjs`)를 로컬 E2E 서버에 대해 실행해 종료 코드 0. 점검 내용은 [`docs/DEPLOY.md`](docs/DEPLOY.md)의 "배포 후 전체 점검"
 
 ### TC-PDF
 - **TC-PDF-01** 요약본 페이지가 마크다운(제목, 목록, 표)을 렌더링
@@ -303,6 +322,10 @@ npm run typecheck
 npm run e2e        # 웹 E2E (Playwright, 처음 한 번: npx playwright install chromium)
 ```
 
+### CI (GitHub Actions)
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml)은 pull request와 `main` 푸시마다 Ubuntu, Node 22에서 `npm ci`, 타입 검사, `npm test`, Chromium 설치, `npm run e2e`를 실행합니다. 같은 브랜치의 새 실행이 시작되면 이전 실행은 취소됩니다. E2E가 실패하면 Playwright HTML 리포트와 `test-results`를 아티팩트(`playwright-report`)로 올립니다. 배포 전후 사용자 흐름 점검은 CI가 아니라 [`docs/DEPLOY.md`](docs/DEPLOY.md)의 `scripts/smoke-prod.mjs`로 합니다.
+
 MCP 서버는 DB의 계정 하나를 대신합니다. 계정이 여러 개면 `CERTIHELP_USER_EMAIL`을 지정하세요. 연결 방법은 [`apps/mcp/README.md`](apps/mcp/README.md)를 참고하세요.
 
 ## 진행 현황
@@ -319,9 +342,14 @@ MCP 서버는 DB의 계정 하나를 대신합니다. 계정이 여러 개면 `C
 | 5d. 배포 준비 | ✅ 완료 (배포 확인 대기) | TC-DEPLOY-01 (`scripts/check-deploy.mjs`). 빌드가 DB에 접근하지 않음. 실제 Vercel 배포와 커넥터 연결은 [`docs/DEPLOY.md`](docs/DEPLOY.md)대로 진행 후 확인 |
 | 6. 권한(admin/user) | ✅ 완료 | TC-AUTH-04~05, TC-ADMIN-01~03, TC-CORE-12 (Playwright, Vitest) |
 | 7. 의미 검색 | 예정 | |
+| 8. 콘텐츠 관리·계정·CI | ✅ 완료 | TC-MANAGE-01~04, TC-ACCOUNT-01~02, TC-UI-01, TC-SMOKE-01 (Playwright), core 콘텐츠 관리 테스트 (Vitest), GitHub Actions `ci.yml` |
 
 ### 알려진 한계 (개선 예정)
 - PDF 한글 글꼴은 사용자 PC에 설치된 글꼴(맑은 고딕 등)을 사용
+- 문제를 수정해도 과거 응시의 답안 정오(`is_correct`)는 그대로 둠. 오답노트는 "가장 최근 답" 기준이라 수정 뒤의 새 답부터 반영됨
+- 계정 삭제는 데이터를 먼저 지우고 계정 행을 나중에 지움. 계정 행 삭제가 실패하면 데이터만 지워진 계정이 남으며, 같은 계정으로 다시 시도할 수 있음
+- 마지막 관리자의 계정 삭제 차단은 서버 코드(`apps/web/lib/auth.ts`의 `beforeDelete`)에만 있고 E2E로는 검증하지 않음 (E2E 실행 중 관리자가 한 명뿐이라 다른 테스트를 깨뜨릴 수 있음)
+- 배포 후 점검(`scripts/smoke-prod.mjs`)이 만든 OAuth 클라이언트(`스모크 커넥터 …`)는 삭제되지 않고 관리자 계정에 남음
 
 ## 주의 사항
 

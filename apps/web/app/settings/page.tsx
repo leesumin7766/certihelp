@@ -1,4 +1,5 @@
 import { requireUser } from '@/lib/session';
+import { AccountSection } from './account-section';
 import { SettingsForm } from './settings-form';
 
 export const dynamic = 'force-dynamic';
@@ -6,15 +7,17 @@ export const dynamic = 'force-dynamic';
 export const metadata = { title: '설정 · CertiHelp' };
 
 export default async function SettingsPage() {
-  await requireUser();
+  const user = await requireUser();
   return (
-    <div className="mx-auto max-w-2xl space-y-8">
+    <div className="mx-auto max-w-2xl space-y-10">
       <div>
         <h1 className="text-2xl font-bold">설정</h1>
         <p className="mt-2 text-sm text-slate-600">
           본인의 Anthropic API 키를 넣으면 웹에서 바로 AI로 문제를 만들 수 있습니다 (BYOK: Bring Your Own Key).
         </p>
       </div>
+
+      <AccountSection email={user.email} />
 
       <section aria-labelledby="byok-info" className="space-y-2 rounded-lg border border-slate-200 bg-white p-5 text-sm text-slate-700">
         <h2 id="byok-info" className="font-semibold text-slate-900">

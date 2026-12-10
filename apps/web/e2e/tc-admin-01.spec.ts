@@ -6,7 +6,7 @@ test.describe('TC-ADMIN-01 as an admin', () => {
 
   test('admin opens /admin from the nav and sees the summary and the users table', async ({ page }) => {
     await page.goto('/');
-    await page.getByRole('link', { name: '관리자', exact: true }).click();
+    await page.getByRole('link', { name: '관리 페이지', exact: true }).click();
     await expect(page).toHaveURL(`${E2E_BASE_URL}/admin`);
     await expect(page.getByRole('heading', { name: '관리자', exact: true, level: 1 })).toBeVisible();
 
@@ -29,9 +29,9 @@ test.describe('TC-ADMIN-01 as an admin', () => {
 test.describe('TC-ADMIN-01 as a normal user', () => {
   test.use({ extraHTTPHeaders: { 'x-forwarded-for': '10.0.3.2' } });
 
-  test('a normal user gets 404 on /admin, 403 from the admin API, and sees no 관리자 link', async ({ page, request }) => {
+  test('a normal user gets 404 on /admin, 403 from the admin API, and sees no 관리 페이지 link', async ({ page, request }) => {
     await page.goto('/');
-    await expect(page.getByRole('link', { name: '관리자', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: '관리 페이지', exact: true })).toHaveCount(0);
 
     const pageRes = await page.goto('/admin');
     expect(pageRes?.status()).toBe(404);

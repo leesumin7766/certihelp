@@ -20,17 +20,17 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     <html lang="ko">
       <body className="min-h-screen bg-slate-50 text-slate-900 antialiased print:bg-white">
         <header className="border-b border-slate-200 bg-white print:hidden" data-print-hide>
-          <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3">
-            <Link href="/" className="text-lg font-bold tracking-tight text-indigo-700">
+          <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
+            <Link href="/" className="shrink-0 text-lg font-bold tracking-tight text-indigo-700">
               CertiHelp
             </Link>
-            <nav aria-label="주 메뉴" className="flex items-center gap-5">
+            <nav aria-label="주 메뉴" className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 whitespace-nowrap sm:gap-x-5">
               <Link href="/" className="text-sm text-slate-600 hover:text-slate-900">
                 시험 목록
               </Link>
               {user?.role === 'admin' && (
                 <Link href="/admin" className="text-sm text-slate-600 hover:text-slate-900">
-                  관리자
+                  관리 페이지
                 </Link>
               )}
               <Link href="/settings" className="text-sm text-slate-600 hover:text-slate-900">
@@ -38,8 +38,13 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
               </Link>
               {user ? (
                 <>
-                  <span className="text-sm font-medium text-slate-900" data-testid="current-user">
-                    {user.name}
+                  <span className="flex flex-col items-end leading-tight">
+                    <span className="text-sm font-medium text-slate-900" data-testid="current-user">
+                      {user.name}
+                    </span>
+                    <span className="hidden max-w-[14rem] truncate text-xs text-slate-500 sm:block" title={user.email}>
+                      {user.email}
+                    </span>
                   </span>
                   <SignOutButton />
                 </>
