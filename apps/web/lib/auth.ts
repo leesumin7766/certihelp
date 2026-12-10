@@ -1,6 +1,6 @@
 import 'server-only';
 import { betterAuth } from 'better-auth';
-import { jwt } from 'better-auth/plugins';
+import { admin, jwt } from 'better-auth/plugins';
 import { oauthProvider } from '@better-auth/oauth-provider';
 import { createClient, type Client } from '@libsql/client';
 import { claimOrphanExams, listUsers } from '@certihelp/core';
@@ -37,6 +37,17 @@ export function mcpResourceUrl(): string {
 /** The MCP endpoint's scopes. The OIDC scope `openid` belongs to the authorization server only. */
 export const MCP_SCOPES = ['openid', 'profile', 'email', 'offline_access'] as const;
 
+/**
+ * Accounts whose email is in ADMIN_EMAILS (comma-separated, optional) get the admin role when they sign up. Other
+ * roles are changed on the /admin page. Read at request time, so a change takes effect on the next sign-up.
+ */
+export function adminEmailsFromEnv(): string[] {
+  return (process.env.ADMIN_EMAILS ?? '')
+    .split(',')
+    .map((email) => email.trim().toLowerCase())
+    .filter((email) => email.length > 0);
+}
+
 // Used only in development and test. Production (NODE_ENV=production on Vercel) must set BETTER_AUTH_SECRET.
 const DEV_SECRET = 'certihelp-development-secret-not-for-production-use';
 
@@ -69,6 +80,9 @@ function createAuth() {
     baseURL: publicOrigin(),
     secret: resolveSecret(),
     database: { dialect: new LibsqlDialect(openAuthClient), type: 'sqlite' },
+    // Client IP for rate limiting: Vercel sets x-vercel-forwarded-for itself (clients cannot spoof it);
+    // x-forwarded-for is only the fallback for local runs and E2E.
+    advanced: { ipAddress: { ipAddressHeaders: ['x-vercel-forwarded-for', 'x-forwarded-for'] } },
     emailAndPassword: {
       enabled: true,
       minPasswordLength: 8,
@@ -90,10 +104,16 @@ function createAuth() {
         resources: [mcpResourceUrl()],
         clientRegistrationDefaultResources: [mcpResourceUrl()],
       }),
+      // Roles ('user' by default, 'admin' for the admin page). Columns: migration v6 (packages/core/src/db.ts).
+      admin({ defaultRole: 'user', adminRoles: ['admin'] }),
     ],
     databaseHooks: {
       user: {
         create: {
+          before: async (user) => {
+            if (!adminEmailsFromEnv().includes(user.email.toLowerCase())) return;
+            return { data: { ...user, role: 'admin' } };
+          },
           after: async (user) => {
             // Exams created before accounts existed have no owner. A single-user install keeps its data by
             // giving them to the first account. Later sign-ups start empty.

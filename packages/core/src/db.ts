@@ -203,6 +203,30 @@ const MIGRATIONS: Migration[] = [
     if (present.rows.length > 0) return;
     await t.executeMultiple(V5_OAUTH_SQL);
   },
+  // v6: roles and bans of Better Auth's admin plugin (apps/web/lib/auth.ts). The ALTER statements are the output of
+  // Better Auth's schema compiler (getMigrations(options).compileMigrations()) against a database at v1-v5, pasted
+  // verbatim. Each one is guarded by a column check, so running the step again is a no-op.
+  // Then, in the same step:
+  //  - every existing user gets role 'user';
+  //  - ONE-TIME production seed: the account admin@certihelp.test becomes an admin. It lives only in this step, which
+  //    is recorded in _migrations and never runs again. Later admins come from ADMIN_EMAILS or the /admin page.
+  async (t) => {
+    for (const [table, column, sql] of V6_ADMIN_ALTERS) {
+      const cols = (await t.execute(`PRAGMA table_info("${table}")`)).rows;
+      if (!cols.some((c) => c.name === column)) await t.execute(sql);
+    }
+    await t.execute(`UPDATE "user" SET role = 'user' WHERE role IS NULL`);
+    // ONE-TIME production seed (see the comment above). Do not copy this line into a later migration.
+    await t.execute(`UPDATE "user" SET role = 'admin' WHERE email = 'admin@certihelp.test'`);
+  },
+];
+
+const V6_ADMIN_ALTERS: [table: string, column: string, sql: string][] = [
+  ['user', 'role', 'alter table "user" add column "role" text;'],
+  ['user', 'banned', 'alter table "user" add column "banned" integer default 0;'],
+  ['user', 'banReason', 'alter table "user" add column "banReason" text;'],
+  ['user', 'banExpires', 'alter table "user" add column "banExpires" date;'],
+  ['session', 'impersonatedBy', 'alter table "session" add column "impersonatedBy" text;'],
 ];
 
 const V5_OAUTH_SQL = `

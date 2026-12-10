@@ -1,18 +1,16 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
 import { authClient } from '@/lib/auth-client';
 
 export function SignOutButton() {
-  const router = useRouter();
   return (
     <button
       type="button"
       className="text-sm text-slate-600 hover:text-slate-900"
       onClick={async () => {
         await authClient.signOut();
-        router.replace('/sign-in');
-        router.refresh();
+        // Full navigation for the same reason as sign-in (see auth-form.tsx).
+        window.location.assign('/sign-in');
       }}
     >
       로그아웃

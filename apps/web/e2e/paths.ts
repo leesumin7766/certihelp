@@ -20,6 +20,16 @@ export const E2E_USER = {
 };
 /** Cookies of E2E_USER, saved by global-setup and loaded by every test context. */
 export const E2E_STORAGE_STATE = resolve(here, '..', '.e2e', 'auth-state.json');
+/**
+ * Admin account created by global-setup. The web server gets its email in ADMIN_EMAILS (playwright.config.ts), so
+ * sign-up makes it an admin. Its cookies are saved separately and loaded only by the admin specs.
+ */
+export const E2E_ADMIN = {
+  name: 'E2E 관리자',
+  email: 'e2e-admin@certihelp.test',
+  password: 'e2e-admin-123',
+};
+export const E2E_ADMIN_STORAGE_STATE = resolve(here, '..', '.e2e', 'admin-state.json');
 /** Mock Anthropic API (e2e/mock-anthropic.mjs). The web server points ANTHROPIC_BASE_URL here. */
 export const MOCK_ANTHROPIC_PORT = 3199;
 export const MOCK_ANTHROPIC_URL = `http://localhost:${MOCK_ANTHROPIC_PORT}`;

@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createClient } from '@libsql/client';
-import { openDb, migrate, createExam, listAttempts, startAttempt, saveQuestions, resolveDbUrl } from '../src/index';
+import { openDb, migrate, createExam, listAttempts, startAttempt, saveQuestions, resolveDbUrl, getUserRole } from '../src/index';
 import { createTestDb } from './helpers';
 import { createTestUser } from '../src/testing';
 
@@ -26,11 +26,41 @@ describe('db', () => {
       String(r.name),
     );
     for (const t of TABLES) expect(names).toContain(t);
-    expect(await appliedVersions(db)).toEqual([1, 2, 3, 4, 5]);
+    expect(await appliedVersions(db)).toEqual([1, 2, 3, 4, 5, 6]);
 
     await migrate(db);
     await migrate(db);
+    expect(await appliedVersions(db)).toEqual([1, 2, 3, 4, 5, 6]);
+    db.close();
+  });
+
+  it('TC-CORE-01 migration v6 adds the role columns, gives users a role, and seeds the admin only once', async () => {
+    const db = await createTestDb();
+    // Rewind a new database to v5: drop the v6 columns and its record (SQLite supports DROP COLUMN for plain columns).
+    await db.execute('ALTER TABLE "user" DROP COLUMN "role"');
+    await db.execute('ALTER TABLE "user" DROP COLUMN "banned"');
+    await db.execute('ALTER TABLE "user" DROP COLUMN "banReason"');
+    await db.execute('ALTER TABLE "user" DROP COLUMN "banExpires"');
+    await db.execute('ALTER TABLE session DROP COLUMN "impersonatedBy"');
+    await db.execute('DELETE FROM _migrations WHERE version = 6');
+    const seeded = await createTestUser(db, 'admin@certihelp.test', 'Seed Admin');
+    const other = await createTestUser(db, 'other@test.dev', 'Other');
     expect(await appliedVersions(db)).toEqual([1, 2, 3, 4, 5]);
+
+    await migrate(db);
+    expect(await appliedVersions(db)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(await getUserRole(db, seeded)).toBe('admin');
+    expect(await getUserRole(db, other)).toBe('user');
+
+    // Recorded, so it never runs again: a later demotion of the seeded account sticks.
+    await db.execute({ sql: `UPDATE "user" SET role = 'user' WHERE id = ?`, args: [seeded] });
+    await migrate(db);
+    expect(await getUserRole(db, seeded)).toBe('user');
+
+    // Running the step again by hand (columns already exist) is a no-op for the ALTER statements.
+    await db.execute('DELETE FROM _migrations WHERE version = 6');
+    await expect(migrate(db)).resolves.toBeUndefined();
+    expect(await appliedVersions(db)).toEqual([1, 2, 3, 4, 5, 6]);
     db.close();
   });
 
@@ -114,12 +144,12 @@ describe('db', () => {
       const col = (await db.execute('PRAGMA table_info(attempts)')).rows.find((c) => c.name === 'abandoned');
       expect(col).toBeDefined();
       expect(String(col!.dflt_value)).toBe('0');
-      expect(await appliedVersions(db)).toEqual([1, 2, 3, 4, 5]);
+      expect(await appliedVersions(db)).toEqual([1, 2, 3, 4, 5, 6]);
       const listed = await listAttempts(db, uid, examId);
       expect(listed.map((a) => a.id)).toEqual([attemptId]);
       expect(listed[0].abandoned).toBe(false);
       await migrate(db); // re-running on the upgraded file is a no-op
-      expect(await appliedVersions(db)).toEqual([1, 2, 3, 4, 5]);
+      expect(await appliedVersions(db)).toEqual([1, 2, 3, 4, 5, 6]);
       db.close();
     });
 
@@ -127,7 +157,7 @@ describe('db', () => {
       // v2 is not safe to re-run blindly (ALTER TABLE ADD COLUMN would fail), so the bootstrap must skip it.
       const { url, examId, attemptId, uid } = await makeLegacyFile(2);
       const db = await openDb({ url });
-      expect(await appliedVersions(db)).toEqual([1, 2, 3, 4, 5]);
+      expect(await appliedVersions(db)).toEqual([1, 2, 3, 4, 5, 6]);
       expect((await listAttempts(db, uid, examId)).map((a) => a.id)).toEqual([attemptId]);
       db.close();
     });
