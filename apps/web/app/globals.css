@@ -1,0 +1,62 @@
+@import "tailwindcss";
+@plugin "@tailwindcss/typography";
+
+@layer base {
+  html {
+    font-family: Pretendard, "Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+}
+
+/* Print (PDF) output for summaries. The browser's "Save as PDF" uses these rules. */
+@page {
+  size: A4;
+  margin: 16mm;
+}
+
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  [data-print-hide] {
+    display: none !important;
+  }
+
+  main {
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .print-article {
+    box-shadow: none !important;
+    border: 0 !important;
+    padding: 0 !important;
+    font-size: 11pt;
+  }
+
+  .print-article h1,
+  .print-article h2,
+  .print-article h3,
+  .print-article h4 {
+    break-after: avoid;
+    break-inside: avoid;
+    page-break-after: avoid;
+  }
+
+  .print-article table,
+  .print-article pre,
+  .print-article blockquote,
+  .print-article figure,
+  .print-article li,
+  .print-article tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .print-article thead {
+    display: table-header-group;
+  }
+}

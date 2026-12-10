@@ -1,0 +1,92 @@
+import { MOCK_ANTHROPIC_URL } from './paths';
+import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+
+/** Unique display name so tests never see each other's data (the database is shared within a run). */
+export function uniq(label: string): string {
+  return `${label} ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+}
+
+export interface ExamRef {
+  id: number;
+  name: string;
+}
+
+export async function createExam(
+  request: APIRequestContext,
+  body: { name?: string; subjects?: string[]; timeLimitMin?: number; passScore?: number } = {},
+): Promise<ExamRef> {
+  const res = await request.post('/api/exams', {
+    data: { name: uniq('시험'), subjects: [], timeLimitMin: 60, passScore: 60, ...body },
+  });
+  expect(res.status(), await res.text()).toBe(201);
+  const { exam } = await res.json();
+  return { id: exam.id, name: exam.name };
+}
+
+export async function importQuestions(request: APIRequestContext, examId: number, questions: unknown[]) {
+  const res = await request.post(`/api/exams/${examId}/questions`, { data: questions });
+  expect(res.ok(), await res.text()).toBeTruthy();
+  return (await res.json()) as { saved: number; rejected: { index: number; error: string }[] };
+}
+
+export function mcq(subject: string, question: string, choices: string[], answer: number, explanation = '') {
+  return { subject, type: 'multiple_choice', question, choices, answer, explanation, difficulty: 'medium' };
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** Finds a choice button by its text (choice indexes are not stable across attempts). */
+export function choiceByText(page: Page, text: string): Locator {
+  return page.locator('[data-testid^="choice-"]').filter({ hasText: new RegExp(`^\\d+\\s*${escapeRegExp(text)}$`) });
+}
+
+export interface SummaryRef {
+  id: number;
+  title: string;
+}
+
+export async function createSummary(
+  request: APIRequestContext,
+  examId: number,
+  body: { title: string; markdown: string },
+): Promise<SummaryRef> {
+  const res = await request.post(`/api/exams/${examId}/summaries`, { data: body });
+  expect(res.status(), await res.text()).toBe(201);
+  const { summary } = await res.json();
+  return { id: summary.id, title: summary.title };
+}
+
+/** Stores a key through the real /settings form (the only place a user enters it). */
+export async function saveApiKeyViaSettings(page: Page, apiKey: string, model?: string) {
+  await page.goto('/settings');
+  await page.getByTestId('api-key-input').fill(apiKey);
+  if (model) await page.getByTestId('model-select').selectOption(model);
+  await page.getByTestId('save-settings').click();
+  await expect(page.getByTestId('settings-status')).toContainText('저장되었습니다');
+}
+
+export interface MockReply {
+  status?: number;
+  text?: string;
+}
+
+/** Sets what the mock Anthropic API answers next, and clears its recorded request. */
+export async function setMockReply(request: APIRequestContext, reply: MockReply) {
+  const res = await request.post(`${MOCK_ANTHROPIC_URL}/__set`, { data: reply });
+  expect(res.ok()).toBeTruthy();
+}
+
+export interface MockRecordedRequest {
+  path: string;
+  headers: { 'x-api-key': string | null; 'anthropic-version': string | null; 'content-type': string | null };
+  body: { model: string; max_tokens: number; system: string; messages: { role: string; content: string }[] };
+}
+
+/** The last /v1/messages request the mock received (null if none since the last setMockReply). */
+export async function lastMockRequest(request: APIRequestContext): Promise<MockRecordedRequest | null> {
+  const res = await request.get(`${MOCK_ANTHROPIC_URL}/__last`);
+  expect(res.ok()).toBeTruthy();
+  return (await res.json()) as MockRecordedRequest | null;
+}

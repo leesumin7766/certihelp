@@ -1,0 +1,355 @@
+import { createClient, type Client, type Transaction } from '@libsql/client';
+import { mkdirSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+/** Connection handle. Local file (`file:`), in-memory (`:memory:`) or remote Turso (`libsql://`). */
+export type Db = Client;
+/** Either the connection or an open transaction; repo helpers accept both. */
+export type Conn = Db | Transaction;
+
+const here = dirname(fileURLToPath(import.meta.url)); // <repo>/packages/core/src
+const DEFAULT_DB_FILE = resolve(here, '../../../data/certihelp.db');
+
+export interface OpenDbOptions {
+  /** libSQL URL (`file:...`, `:memory:`, `libsql://...`). Overrides the env variables. */
+  url?: string;
+  /** Auth token for remote databases. Overrides TURSO_AUTH_TOKEN. */
+  authToken?: string;
+  /**
+   * Local file used when neither the argument nor the env variables give a URL.
+   * Defaults to <repo>/data/certihelp.db. Hosts that bundle this package (Next.js) pass
+   * their own path, because import.meta.url does not point at the source tree there.
+   */
+  defaultFile?: string;
+}
+
+/** Scheme-prefixed value (`file:`, `libsql:`, `https:`) or `:memory:`; anything else is a file path. */
+function isUrl(value: string): boolean {
+  return value === ':memory:' || /^[a-z][a-z0-9+.-]+:/i.test(value);
+}
+
+function normalizeUrl(value: string): string {
+  if (isUrl(value)) return value;
+  // Plain paths (legacy CERTIHELP_DB) become absolute file: URLs with forward slashes,
+  // e.g. "C:\\Users\\me\\data.db" -> "file:C:/Users/me/data.db".
+  return `file:${resolve(value).replace(/\\/g, '/')}`;
+}
+
+/** Resolves the connection URL: opts.url -> CERTIHELP_DB_URL -> TURSO_DATABASE_URL -> CERTIHELP_DB -> default file. */
+export function resolveDbUrl(opts: OpenDbOptions = {}): string {
+  const env = process.env;
+  for (const candidate of [opts.url, env.CERTIHELP_DB_URL, env.TURSO_DATABASE_URL]) {
+    if (candidate && candidate.trim()) return normalizeUrl(candidate.trim());
+  }
+  if (env.CERTIHELP_DB && env.CERTIHELP_DB.trim()) return normalizeUrl(env.CERTIHELP_DB.trim());
+  return normalizeUrl(opts.defaultFile ?? DEFAULT_DB_FILE);
+}
+
+/** Connection settings with the same resolution as openDb (URL and auth token). For other clients of the same DB. */
+export function getDbConfig(opts: OpenDbOptions = {}): { url: string; authToken?: string } {
+  return { url: resolveDbUrl(opts), authToken: opts.authToken ?? process.env.TURSO_AUTH_TOKEN };
+}
+
+/** Local file path behind a `file:` URL, or null for `:memory:` and remote URLs. */
+function localFilePath(url: string): string | null {
+  if (url === ':memory:') return null;
+  if (url.startsWith('file://')) return fileURLToPath(url);
+  if (url.startsWith('file:')) return url.slice('file:'.length);
+  return null;
+}
+
+type Migration = string | ((t: Transaction) => Promise<void>);
+
+/**
+ * Ordered migrations. Entry i (0-based) is version i+1, recorded in `_migrations`.
+ * Never edit a shipped entry; append new ones.
+ */
+const MIGRATIONS: Migration[] = [
+  `
+  CREATE TABLE IF NOT EXISTS exams (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    name          TEXT NOT NULL,
+    description   TEXT,
+    subjects      TEXT NOT NULL DEFAULT '[]',
+    time_limit_min INTEGER NOT NULL DEFAULT 60,
+    pass_score    INTEGER NOT NULL DEFAULT 60,
+    created_at    TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS materials (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    exam_id    INTEGER NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+    title      TEXT NOT NULL,
+    content    TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS material_chunks (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    material_id INTEGER NOT NULL REFERENCES materials(id) ON DELETE CASCADE,
+    exam_id     INTEGER NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+    seq         INTEGER NOT NULL,
+    content     TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_material_chunks_exam ON material_chunks(exam_id);
+
+  CREATE VIRTUAL TABLE IF NOT EXISTS materials_fts USING fts5(
+    content,
+    material_id UNINDEXED,
+    exam_id UNINDEXED,
+    tokenize = 'trigram'
+  );
+
+  CREATE TABLE IF NOT EXISTS questions (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    exam_id     INTEGER NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+    subject     TEXT NOT NULL,
+    type        TEXT NOT NULL CHECK (type IN ('multiple_choice', 'short_answer')),
+    question    TEXT NOT NULL,
+    choices     TEXT NOT NULL DEFAULT '[]',
+    answer      TEXT NOT NULL,
+    explanation TEXT NOT NULL DEFAULT '',
+    difficulty  TEXT NOT NULL DEFAULT 'medium' CHECK (difficulty IN ('easy', 'medium', 'hard')),
+    source_ref  TEXT,
+    created_by  TEXT NOT NULL CHECK (created_by IN ('mcp', 'api', 'import')),
+    created_at  TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_questions_exam_subject ON questions(exam_id, subject);
+
+  CREATE TABLE IF NOT EXISTS attempts (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    exam_id     INTEGER NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+    mode        TEXT NOT NULL CHECK (mode IN ('practice', 'mock')),
+    started_at  TEXT NOT NULL,
+    finished_at TEXT,
+    score       INTEGER,
+    correct     INTEGER,
+    total       INTEGER
+  );
+  CREATE INDEX IF NOT EXISTS idx_attempts_exam ON attempts(exam_id);
+
+  CREATE TABLE IF NOT EXISTS attempt_questions (
+    attempt_id  INTEGER NOT NULL REFERENCES attempts(id) ON DELETE CASCADE,
+    question_id INTEGER NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+    position    INTEGER NOT NULL,
+    PRIMARY KEY (attempt_id, question_id)
+  );
+
+  CREATE TABLE IF NOT EXISTS attempt_answers (
+    attempt_id  INTEGER NOT NULL REFERENCES attempts(id) ON DELETE CASCADE,
+    question_id INTEGER NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+    selected    TEXT,            -- JSON-encoded (number | string | null)
+    is_correct  INTEGER NOT NULL CHECK (is_correct IN (0, 1)),
+    answered_at TEXT NOT NULL,
+    seq         INTEGER NOT NULL, -- global monotonic order of recording, used for "most recent"
+    PRIMARY KEY (attempt_id, question_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_attempt_answers_question_seq ON attempt_answers(question_id, seq);
+
+  CREATE TABLE IF NOT EXISTS summaries (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    exam_id    INTEGER NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+    title      TEXT NOT NULL,
+    markdown   TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_summaries_exam ON summaries(exam_id);
+  `,
+  // v2: attempts can be abandoned ("새로 시작") instead of left "진행 중" forever.
+  // Databases created before this version have no column; the check makes the step safe to re-run.
+  async (t) => {
+    const cols = (await t.execute('PRAGMA table_info(attempts)')).rows;
+    if (!cols.some((c) => c.name === 'abandoned')) {
+      await t.execute(
+        'ALTER TABLE attempts ADD COLUMN abandoned INTEGER NOT NULL DEFAULT 0 CHECK (abandoned IN (0, 1))',
+      );
+    }
+  },
+  // v3: Better Auth tables (user, session, account, verification).
+  // This is the output of Better Auth's own schema compiler for the sqlite dialect with emailAndPassword enabled
+  // (getMigrations(options).compileMigrations()). Runtime auto-migration is never used.
+  `
+  create table "user" ("id" text not null primary key, "name" text not null, "email" text not null unique, "emailVerified" integer not null, "image" text, "createdAt" date not null, "updatedAt" date not null);
+
+  create table "session" ("id" text not null primary key, "expiresAt" date not null, "token" text not null unique, "createdAt" date not null, "updatedAt" date not null, "ipAddress" text, "userAgent" text, "userId" text not null references "user" ("id") on delete cascade);
+
+  create table "account" ("id" text not null primary key, "accountId" text not null, "providerId" text not null, "userId" text not null references "user" ("id") on delete cascade, "accessToken" text, "refreshToken" text, "idToken" text, "accessTokenExpiresAt" date, "refreshTokenExpiresAt" date, "scope" text, "password" text, "createdAt" date not null, "updatedAt" date not null);
+
+  create table "verification" ("id" text not null primary key, "identifier" text not null, "value" text not null, "expiresAt" date not null, "createdAt" date not null, "updatedAt" date not null);
+
+  create index "session_userId_idx" on "session" ("userId");
+
+  create index "account_userId_idx" on "account" ("userId");
+
+  create index "verification_identifier_idx" on "verification" ("identifier");
+  `,
+  // v4: every exam belongs to a user. Rows created before accounts existed keep user_id NULL until
+  // claimOrphanExams runs (first sign-up). The column check makes the step safe to re-run.
+  async (t) => {
+    const cols = (await t.execute('PRAGMA table_info(exams)')).rows;
+    if (!cols.some((c) => c.name === 'user_id')) {
+      await t.execute('ALTER TABLE exams ADD COLUMN user_id TEXT REFERENCES "user"(id) ON DELETE CASCADE');
+    }
+    await t.execute('CREATE INDEX IF NOT EXISTS idx_exams_user ON exams(user_id)');
+  },
+  // v5: remote MCP OAuth tables of Better Auth's jwt and oauth-provider plugins (apps/web/lib/auth.ts). SQL is the
+  // output of Better Auth's schema compiler (getMigrations(options).compileMigrations()) against a database that
+  // already has v1-v4, pasted verbatim. The step is skipped when the tables exist, so running it again is a no-op.
+  async (t) => {
+    const present = await t.execute(
+      "SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'oauthClient'",
+    );
+    if (present.rows.length > 0) return;
+    await t.executeMultiple(V5_OAUTH_SQL);
+  },
+];
+
+const V5_OAUTH_SQL = `
+  create table "jwks" ("id" text not null primary key, "publicKey" text not null, "privateKey" text not null, "createdAt" date not null, "expiresAt" date, "alg" text, "crv" text);
+
+  create table "oauthClient" ("id" text not null primary key, "clientId" text not null unique, "clientSecret" text, "clientDiscoveryId" text, "disabled" integer, "skipConsent" integer, "enableEndSession" integer, "subjectType" text, "scopes" text, "clientCredentialsScopes" text, "userId" text references "user" ("id") on delete cascade, "createdAt" date, "updatedAt" date, "name" text, "uri" text, "icon" text, "contacts" text, "tos" text, "policy" text, "softwareId" text, "softwareVersion" text, "softwareStatement" text, "redirectUris" text not null, "postLogoutRedirectUris" text, "backchannelLogoutUri" text, "backchannelLogoutSessionRequired" integer, "tokenEndpointAuthMethod" text, "applicationType" text, "jwks" text, "jwksUri" text, "grantTypes" text, "responseTypes" text, "requirePKCE" integer, "dpopBoundAccessTokens" integer, "referenceId" text, "metadata" text);
+
+  create table "oauthResource" ("id" text not null primary key, "identifier" text not null unique, "name" text not null, "accessTokenTtl" integer, "refreshTokenTtl" integer, "signingAlgorithm" text, "signingKeyId" text, "allowedScopes" text, "customClaims" text, "dpopBoundAccessTokensRequired" integer, "disabled" integer, "createdAt" date, "updatedAt" date, "policyVersion" integer, "metadata" text);
+
+  create table "oauthClientResource" ("id" text not null primary key, "clientId" text not null references "oauthClient" ("clientId") on delete cascade, "resourceId" text not null references "oauthResource" ("identifier") on delete cascade, "metadata" text, "createdAt" date);
+
+  create table "oauthRefreshToken" ("id" text not null primary key, "token" text not null unique, "clientId" text not null references "oauthClient" ("clientId") on delete cascade, "sessionId" text references "session" ("id") on delete set null, "userId" text not null references "user" ("id") on delete cascade, "referenceId" text, "authorizationCodeId" text, "resources" text, "requestedUserInfoClaims" text, "expiresAt" date not null, "createdAt" date not null, "revoked" date, "rotatedAt" date, "rotationReplayResponse" text, "rotationReplayExpiresAt" date, "authTime" date, "confirmation" text, "scopes" text not null);
+
+  create table "oauthAccessToken" ("id" text not null primary key, "token" text not null unique, "clientId" text not null references "oauthClient" ("clientId") on delete cascade, "sessionId" text references "session" ("id") on delete set null, "userId" text references "user" ("id") on delete cascade, "referenceId" text, "authorizationCodeId" text, "resources" text, "requestedUserInfoClaims" text, "refreshId" text references "oauthRefreshToken" ("id") on delete cascade, "expiresAt" date not null, "createdAt" date not null, "revoked" date, "confirmation" text, "scopes" text not null);
+
+  create table "oauthConsent" ("id" text not null primary key, "clientId" text not null references "oauthClient" ("clientId") on delete cascade, "userId" text references "user" ("id") on delete cascade, "referenceId" text, "resources" text, "requestedUserInfoClaims" text, "scopes" text not null, "createdAt" date not null, "updatedAt" date not null);
+
+  create table "oauthClientAssertion" ("id" text not null primary key, "expiresAt" date not null);
+
+  create index "oauthClient_userId_idx" on "oauthClient" ("userId");
+
+  create index "oauthClientResource_clientId_idx" on "oauthClientResource" ("clientId");
+
+  create index "oauthClientResource_resourceId_idx" on "oauthClientResource" ("resourceId");
+
+  create index "oauthRefreshToken_clientId_idx" on "oauthRefreshToken" ("clientId");
+
+  create index "oauthRefreshToken_sessionId_idx" on "oauthRefreshToken" ("sessionId");
+
+  create index "oauthRefreshToken_userId_idx" on "oauthRefreshToken" ("userId");
+
+  create index "oauthRefreshToken_authorizationCodeId_idx" on "oauthRefreshToken" ("authorizationCodeId");
+
+  create index "oauthAccessToken_clientId_idx" on "oauthAccessToken" ("clientId");
+
+  create index "oauthAccessToken_sessionId_idx" on "oauthAccessToken" ("sessionId");
+
+  create index "oauthAccessToken_userId_idx" on "oauthAccessToken" ("userId");
+
+  create index "oauthAccessToken_authorizationCodeId_idx" on "oauthAccessToken" ("authorizationCodeId");
+
+  create index "oauthAccessToken_refreshId_idx" on "oauthAccessToken" ("refreshId");
+
+  create index "oauthConsent_clientId_idx" on "oauthConsent" ("clientId");
+
+  create index "oauthConsent_userId_idx" on "oauthConsent" ("userId");
+
+  create unique index "oauthClientResource_clientId_resourceId_uidx" on "oauthClientResource" ("clientId", "resourceId");
+`;
+
+/**
+ * Runs fn in a write transaction (BEGIN IMMEDIATE); commits on success, rolls back on throw.
+ * Foreign keys are re-enabled first: PRAGMAs are per connection, and a remote transaction may run
+ * on a different connection than the one openDb configured. PRAGMA is a no-op inside a transaction,
+ * so it has to come before BEGIN.
+ */
+export async function withTx<T>(db: Db, fn: (t: Transaction) => Promise<T>): Promise<T> {
+  await db.execute('PRAGMA foreign_keys = ON');
+  const t = await db.transaction('write');
+  try {
+    const result = await fn(t);
+    await t.commit();
+    return result;
+  } catch (err) {
+    await t.rollback().catch(() => undefined); // commit may already have ended the transaction
+    throw err;
+  } finally {
+    t.close();
+  }
+}
+
+/** Opens (and creates if needed) the database and applies pending migrations. */
+export async function openDb(opts: OpenDbOptions = {}): Promise<Db> {
+  const url = resolveDbUrl(opts);
+  const authToken = opts.authToken ?? process.env.TURSO_AUTH_TOKEN;
+  const file = localFilePath(url);
+  // Local files only (Turso on Vercel). The ignore hint keeps Turbopack from tracing the whole project here.
+  if (file) mkdirSync(dirname(resolve(/* turbopackIgnore: true */ file)), { recursive: true });
+
+  // `timeout` sets the busy timeout on every pooled native connection; the PRAGMA below only reaches one.
+  const db = createClient({ url, authToken, intMode: 'number', ...(file ? { timeout: 5000 } : {}) });
+  try {
+    await db.execute('PRAGMA foreign_keys = ON');
+    if (file) {
+      // Web app and MCP server share the file. Remote databases have no local WAL/busy handling.
+      await db.execute('PRAGMA busy_timeout = 5000');
+      await db.execute('PRAGMA journal_mode = WAL');
+    }
+    await migrate(db);
+  } catch (err) {
+    db.close();
+    throw err;
+  }
+  return db;
+}
+
+async function tableExists(db: Conn, name: string): Promise<boolean> {
+  const r = await db.execute({ sql: "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", args: [name] });
+  return r.rows.length > 0;
+}
+
+async function legacyUserVersion(db: Conn): Promise<number> {
+  const r = await db.execute('PRAGMA user_version');
+  return Number(r.rows[0]?.user_version ?? 0);
+}
+
+/**
+ * Applies pending migrations. Safe to call repeatedly and from several processes at once:
+ * each step re-checks `_migrations` inside its own write transaction.
+ *
+ * Databases created by the earlier built-in-SQLite version of this code tracked progress in `PRAGMA user_version`.
+ * When `_migrations` does not exist yet and user_version > 0, those versions are recorded as applied.
+ */
+export async function migrate(db: Db): Promise<void> {
+  const hadTable = await tableExists(db, '_migrations');
+  await db.execute(
+    'CREATE TABLE IF NOT EXISTS _migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)',
+  );
+  if (!hadTable) {
+    const legacy = Math.min(await legacyUserVersion(db), MIGRATIONS.length);
+    if (legacy > 0) {
+      await withTx(db, async (t) => {
+        for (let v = 1; v <= legacy; v++) {
+          await t.execute({
+            sql: 'INSERT OR IGNORE INTO _migrations (version, applied_at) VALUES (?, ?)',
+            args: [v, new Date().toISOString()],
+          });
+        }
+      });
+    }
+  }
+
+  const applied = new Set(
+    (await db.execute('SELECT version FROM _migrations')).rows.map((r) => Number(r.version)),
+  );
+  for (let v = 1; v <= MIGRATIONS.length; v++) {
+    if (applied.has(v)) continue; // fast path: no write lock when nothing is pending
+    await withTx(db, async (t) => {
+      const done = await t.execute({ sql: 'SELECT 1 AS x FROM _migrations WHERE version = ?', args: [v] });
+      if (done.rows.length > 0) return;
+      const step = MIGRATIONS[v - 1];
+      if (typeof step === 'string') await t.executeMultiple(step);
+      else await step(t);
+      await t.execute({
+        sql: 'INSERT INTO _migrations (version, applied_at) VALUES (?, ?)',
+        args: [v, new Date().toISOString()],
+      });
+    });
+  }
+}

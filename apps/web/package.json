@@ -1,0 +1,40 @@
+{
+  "name": "@certihelp/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev -p 3000",
+    "build": "next build",
+    "start": "next start -p 3000",
+    "typecheck": "tsc --noEmit",
+    "e2e": "playwright test",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@better-auth/oauth-provider": "^1.7.30",
+    "@certihelp/core": "*",
+    "@certihelp/mcp": "*",
+    "@libsql/client": "^0.18.0",
+    "@modelcontextprotocol/server": "^2.5.0",
+    "@tailwindcss/typography": "^0.5.20",
+    "better-auth": "^1.7.30",
+    "kysely": "^0.29.9",
+    "mcp-handler": "^2.5.0",
+    "next": "^16.5.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
+    "server-only": "^0.0.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "^2.5.0",
+    "@playwright/test": "1.63.0",
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "tailwindcss": "^4.3.5"
+  }
+}

@@ -1,0 +1,302 @@
+import {
+  type Attempt,
+  type AttemptAnswer,
+  type AttemptMode,
+  ATTEMPT_MODES,
+  type Question,
+  type WrongAnswer,
+  type SubjectStat,
+} from '../schema';
+import { type Conn, type Db, withTx } from '../db';
+import { all, assertExam, get, nowIso } from './util';
+import { getQuestion, type QuestionRow, toQuestion } from './questions';
+
+interface AttemptRow {
+  id: number;
+  exam_id: number;
+  mode: string;
+  started_at: string;
+  finished_at: string | null;
+  score: number | null;
+  correct: number | null;
+  total: number | null;
+  abandoned: number;
+}
+
+function toAttempt(r: AttemptRow): Attempt {
+  return {
+    id: r.id,
+    examId: r.exam_id,
+    mode: r.mode as AttemptMode,
+    startedAt: r.started_at,
+    finishedAt: r.finished_at,
+    score: r.score,
+    correct: r.correct,
+    total: r.total,
+    abandoned: r.abandoned === 1,
+  };
+}
+
+function normalizeText(s: string): string {
+  return s.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+/** multiple_choice: Number(selected) === answer. short_answer: normalized string equality. */
+export function gradeAnswer(question: Question, selected: string | number | null): boolean {
+  if (selected === null) return false;
+  if (question.type === 'multiple_choice') {
+    if (typeof selected === 'string' && selected.trim() === '') return false;
+    return Number(selected) === Number(question.answer);
+  }
+  return normalizeText(String(selected)) === normalizeText(String(question.answer));
+}
+
+export async function startAttempt(
+  db: Db,
+  userId: string,
+  examId: number,
+  mode: AttemptMode,
+  questionIds: number[],
+): Promise<Attempt> {
+  await assertExam(db, userId, examId);
+  if (!(ATTEMPT_MODES as readonly string[]).includes(mode)) throw new Error(`invalid mode: ${mode}`);
+  const ids = [...new Set(questionIds)];
+  if (ids.length === 0) throw new Error('questionIds must not be empty');
+
+  return withTx(db, async (tx) => {
+    const found = await all<{ id: number }>(
+      tx,
+      `SELECT id FROM questions WHERE exam_id = ? AND id IN (${ids.map(() => '?').join(', ')})`,
+      examId,
+      ...ids,
+    );
+    const foundIds = new Set(found.map((r) => r.id));
+    for (const id of ids) {
+      if (!foundIds.has(id)) throw new Error(`question not found in exam ${examId}: ${id}`);
+    }
+    const res = await tx.execute({
+      sql: 'INSERT INTO attempts (exam_id, mode, started_at, total) VALUES (?, ?, ?, ?) RETURNING *',
+      args: [examId, mode, nowIso(), ids.length],
+    });
+    const attempt = toAttempt(res.rows[0] as unknown as AttemptRow);
+    await tx.batch(
+      ids.map((qid, pos) => ({
+        sql: 'INSERT INTO attempt_questions (attempt_id, question_id, position) VALUES (?, ?, ?)',
+        args: [attempt.id, qid, pos],
+      })),
+    );
+    return attempt;
+  });
+}
+
+/** The attempt, or null when it does not exist or its exam belongs to another user. */
+async function getAttemptRow(db: Conn, userId: string, id: number): Promise<Attempt | null> {
+  const r = await get<AttemptRow>(
+    db,
+    `SELECT a.* FROM attempts a JOIN exams e ON e.id = a.exam_id
+      WHERE a.id = ? AND e.user_id = ?`,
+    id,
+    userId,
+  );
+  return r ? toAttempt(r) : null;
+}
+
+/** The newest unfinished attempt of this mode for the exam (the one a user can resume), or null. */
+export async function getActiveAttempt(
+  db: Db,
+  userId: string,
+  examId: number,
+  mode: AttemptMode,
+): Promise<Attempt | null> {
+  await assertExam(db, userId, examId);
+  const r = await get<AttemptRow>(
+    db,
+    `SELECT * FROM attempts
+      WHERE exam_id = ? AND mode = ? AND finished_at IS NULL AND abandoned = 0
+      ORDER BY id DESC LIMIT 1`,
+    examId,
+    mode,
+  );
+  return r ? toAttempt(r) : null;
+}
+
+/**
+ * Ends an unfinished attempt without scoring it ("새로 시작").
+ * The attempt is hidden from listAttempts (dashboard). Its recorded answers are NOT removed:
+ * they were real answers, so they keep counting in getSubjectStats and getWrongAnswers.
+ */
+export async function abandonAttempt(db: Db, userId: string, attemptId: number): Promise<Attempt> {
+  const attempt = await getAttemptRow(db, userId, attemptId);
+  if (!attempt) throw new Error(`attempt not found: ${attemptId}`);
+  if (attempt.finishedAt) throw new Error(`attempt already finished: ${attemptId}`);
+  await db.execute({
+    sql: 'UPDATE attempts SET finished_at = ?, abandoned = 1 WHERE id = ? AND finished_at IS NULL',
+    args: [nowIso(), attemptId],
+  });
+  return (await getAttemptRow(db, userId, attemptId))!;
+}
+
+export async function recordAnswer(
+  db: Db,
+  userId: string,
+  attemptId: number,
+  questionId: number,
+  selected: string | number | null,
+): Promise<{ isCorrect: boolean; question: Question }> {
+  const attempt = await getAttemptRow(db, userId, attemptId);
+  if (!attempt) throw new Error(`attempt not found: ${attemptId}`);
+  const member = await get(
+    db,
+    'SELECT 1 AS x FROM attempt_questions WHERE attempt_id = ? AND question_id = ?',
+    attemptId,
+    questionId,
+  );
+  if (!member) throw new Error(`question ${questionId} is not part of attempt ${attemptId}`);
+  const question = (await getQuestion(db, userId, questionId))!;
+  const isCorrect = gradeAnswer(question, selected);
+
+  // One statement: the seq subquery and the upsert are atomic together.
+  await db.execute({
+    sql: `INSERT INTO attempt_answers (attempt_id, question_id, selected, is_correct, answered_at, seq)
+          VALUES (?, ?, ?, ?, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM attempt_answers))
+          ON CONFLICT (attempt_id, question_id) DO UPDATE SET
+            selected = excluded.selected,
+            is_correct = excluded.is_correct,
+            answered_at = excluded.answered_at,
+            seq = excluded.seq`,
+    args: [attemptId, questionId, JSON.stringify(selected ?? null), isCorrect ? 1 : 0, nowIso()],
+  });
+
+  return { isCorrect, question };
+}
+
+export async function finishAttempt(db: Db, userId: string, attemptId: number): Promise<Attempt> {
+  if (!(await getAttemptRow(db, userId, attemptId))) throw new Error(`attempt not found: ${attemptId}`);
+  return withTx(db, async (tx) => {
+    const total = (
+      await get<{ c: number }>(tx, 'SELECT COUNT(*) AS c FROM attempt_questions WHERE attempt_id = ?', attemptId)
+    )!.c;
+    const correct = (
+      await get<{ c: number }>(
+        tx,
+        'SELECT COUNT(*) AS c FROM attempt_answers WHERE attempt_id = ? AND is_correct = 1',
+        attemptId,
+      )
+    )!.c;
+    const score = total === 0 ? 0 : Math.round((100 * correct) / total);
+    await tx.execute({
+      sql: 'UPDATE attempts SET finished_at = ?, correct = ?, total = ?, score = ? WHERE id = ?',
+      args: [nowIso(), correct, total, score, attemptId],
+    });
+    return (await getAttemptRow(tx, userId, attemptId))!;
+  });
+}
+
+/** The attempt with its recorded answers, or null when it does not exist or belongs to another user. */
+export async function getAttempt(
+  db: Db,
+  userId: string,
+  id: number,
+): Promise<(Attempt & { answers: (AttemptAnswer & { question: Question })[] }) | null> {
+  const attempt = await getAttemptRow(db, userId, id);
+  if (!attempt) return null;
+  const rows = await all<{ question_id: number; selected: string | null; is_correct: number; answered_at: string }>(
+    db,
+    `SELECT aa.question_id, aa.selected, aa.is_correct, aa.answered_at
+       FROM attempt_answers aa
+       JOIN attempt_questions aq ON aq.attempt_id = aa.attempt_id AND aq.question_id = aa.question_id
+      WHERE aa.attempt_id = ?
+      ORDER BY aq.position`,
+    id,
+  );
+  const answers = await Promise.all(
+    rows.map(async (r) => ({
+      attemptId: id,
+      questionId: r.question_id,
+      selected: JSON.parse(r.selected ?? 'null') as string | number | null,
+      isCorrect: r.is_correct === 1,
+      answeredAt: r.answered_at,
+      question: (await getQuestion(db, userId, r.question_id))!,
+    })),
+  );
+  return { ...attempt, answers };
+}
+
+/** Every question assigned to the attempt, in attempt order, including unanswered ones. */
+export async function getAttemptQuestions(db: Db, userId: string, attemptId: number): Promise<Question[]> {
+  if (!(await getAttemptRow(db, userId, attemptId))) throw new Error(`attempt not found: ${attemptId}`);
+  return (
+    await all<QuestionRow>(
+      db,
+      `SELECT q.* FROM attempt_questions aq
+         JOIN questions q ON q.id = aq.question_id
+        WHERE aq.attempt_id = ?
+        ORDER BY aq.position`,
+      attemptId,
+    )
+  ).map(toQuestion);
+}
+
+/** Recent attempts for the dashboard. Abandoned attempts are hidden (see abandonAttempt). */
+export async function listAttempts(db: Db, userId: string, examId: number, limit = 10): Promise<Attempt[]> {
+  await assertExam(db, userId, examId);
+  return (
+    await all<AttemptRow>(
+      db,
+      'SELECT * FROM attempts WHERE exam_id = ? AND abandoned = 0 ORDER BY id DESC LIMIT ?',
+      examId,
+      limit,
+    )
+  ).map(toAttempt);
+}
+
+export async function getSubjectStats(db: Db, userId: string, examId: number): Promise<SubjectStat[]> {
+  await assertExam(db, userId, examId);
+  const rows = await all<{ subject: string; question_count: number; answered_count: number; correct_rate: number | null }>(
+    db,
+    `SELECT q.subject AS subject,
+            COUNT(*) AS question_count,
+            (SELECT COUNT(DISTINCT aa.question_id)
+               FROM attempt_answers aa JOIN questions x ON x.id = aa.question_id
+              WHERE x.exam_id = q.exam_id AND x.subject = q.subject) AS answered_count,
+            (SELECT AVG(aa.is_correct)
+               FROM attempt_answers aa JOIN questions x ON x.id = aa.question_id
+              WHERE x.exam_id = q.exam_id AND x.subject = q.subject) AS correct_rate
+       FROM questions q
+      WHERE q.exam_id = ?
+      GROUP BY q.subject
+      ORDER BY q.subject`,
+    examId,
+  );
+  return rows.map((r) => ({
+    subject: r.subject,
+    questionCount: r.question_count,
+    answeredCount: r.answered_count,
+    correctRate: r.correct_rate,
+  }));
+}
+
+/** Questions whose most recent recorded answer (across all attempts) is wrong. */
+export async function getWrongAnswers(db: Db, userId: string, examId: number, limit = 50): Promise<WrongAnswer[]> {
+  await assertExam(db, userId, examId);
+  const rows = await all<{ question_id: number; selected: string | null; answered_at: string }>(
+    db,
+    `SELECT aa.question_id, aa.selected, aa.answered_at
+       FROM attempt_answers aa
+       JOIN questions q ON q.id = aa.question_id
+      WHERE q.exam_id = ?
+        AND aa.is_correct = 0
+        AND aa.seq = (SELECT MAX(x.seq) FROM attempt_answers x WHERE x.question_id = aa.question_id)
+      ORDER BY aa.seq DESC
+      LIMIT ?`,
+    examId,
+    limit,
+  );
+  return Promise.all(
+    rows.map(async (r) => ({
+      question: (await getQuestion(db, userId, r.question_id))!,
+      lastSelected: JSON.parse(r.selected ?? 'null') as string | number | null,
+      answeredAt: r.answered_at,
+    })),
+  );
+}
