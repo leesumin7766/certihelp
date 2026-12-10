@@ -41,10 +41,10 @@ function fail(message: string): ToolResult {
 }
 
 /** Wraps a handler so that any thrown error becomes an isError result. */
-function safe<A>(fn: (args: A) => ToolResult): (args: A) => ToolResult {
-  return (args: A) => {
+function safe<A>(fn: (args: A) => Promise<ToolResult>): (args: A) => Promise<ToolResult> {
+  return async (args: A) => {
     try {
-      return fn(args);
+      return await fn(args);
     } catch (err) {
       if (err instanceof ToolError) return fail(err.message);
       const detail = err instanceof Error ? err.message : String(err);
@@ -53,16 +53,16 @@ function safe<A>(fn: (args: A) => ToolResult): (args: A) => ToolResult {
   };
 }
 
-function requireExam(db: Db, examId: number): void {
-  if (!getExam(db, examId)) {
+async function requireExam(db: Db, examId: number): Promise<void> {
+  if (!(await getExam(db, examId))) {
     throw new ToolError(`시험을 찾을 수 없습니다 (exam_id=${examId}). list_exams로 확인하세요.`);
   }
 }
 
 // ---------- views (snake_case for AI clients) ----------
 
-function examView(db: Db, e: NonNullable<ReturnType<typeof getExam>>) {
-  const questionCount = countBySubject(db, e.id).reduce((sum, s) => sum + s.count, 0);
+async function examView(db: Db, e: NonNullable<Awaited<ReturnType<typeof getExam>>>) {
+  const questionCount = (await countBySubject(db, e.id)).reduce((sum, s) => sum + s.count, 0);
   return {
     id: e.id,
     name: e.name,
@@ -145,8 +145,8 @@ export function createServer(db: Db): McpServer {
       description: '등록된 시험 목록을 반환합니다 (id, 이름, 과목, 제한시간, 합격점수, 문제 수). List all registered exams.',
       inputSchema: {},
     },
-    safe(() => {
-      const exams = listExams(db).map((e) => examView(db, e));
+    safe(async () => {
+      const exams = await Promise.all((await listExams(db)).map((e) => examView(db, e)));
       return ok({ count: exams.length, exams });
     }),
   );
@@ -165,15 +165,15 @@ export function createServer(db: Db): McpServer {
         pass_score: z.coerce.number().int().min(0).max(100).optional().describe('합격점수(0~100), 기본 60'),
       },
     },
-    safe((args) => {
-      const exam = createExam(db, {
+    safe(async (args) => {
+      const exam = await createExam(db, {
         name: args.name,
         description: args.description,
         subjects: args.subjects,
         timeLimitMin: args.time_limit_min,
         passScore: args.pass_score,
       });
-      return ok({ message: '시험을 등록했습니다.', exam: examView(db, exam) });
+      return ok({ message: '시험을 등록했습니다.', exam: await examView(db, exam) });
     }),
   );
 
@@ -191,9 +191,9 @@ export function createServer(db: Db): McpServer {
         content: z.string().min(1).describe('자료 본문 텍스트'),
       },
     },
-    safe((args) => {
-      requireExam(db, args.exam_id);
-      const { material, chunks } = addMaterial(db, args.exam_id, args.title, args.content);
+    safe(async (args) => {
+      await requireExam(db, args.exam_id);
+      const { material, chunks } = await addMaterial(db, args.exam_id, args.title, args.content);
       return ok({
         message: '자료를 저장했습니다. search_materials로 검색할 수 있습니다.',
         material: { id: material.id, exam_id: material.examId, title: material.title, created_at: material.createdAt },
@@ -214,9 +214,9 @@ export function createServer(db: Db): McpServer {
         limit: z.coerce.number().int().min(1).max(20).optional().describe('최대 결과 수, 기본 5'),
       },
     },
-    safe((args) => {
-      requireExam(db, args.exam_id);
-      const results = searchMaterials(db, args.exam_id, args.query, args.limit ?? 5).map((r) => ({
+    safe(async (args) => {
+      await requireExam(db, args.exam_id);
+      const results = (await searchMaterials(db, args.exam_id, args.query, args.limit ?? 5)).map((r) => ({
         material_id: r.materialId,
         title: r.title,
         snippet: r.snippet,
@@ -248,10 +248,10 @@ export function createServer(db: Db): McpServer {
           ),
       },
     },
-    safe((args) => {
-      requireExam(db, args.exam_id);
-      const { saved, rejected } = saveQuestions(db, args.exam_id, args.questions, 'mcp');
-      const total = countBySubject(db, args.exam_id).reduce((sum, s) => sum + s.count, 0);
+    safe(async (args) => {
+      await requireExam(db, args.exam_id);
+      const { saved, rejected } = await saveQuestions(db, args.exam_id, args.questions, 'mcp');
+      const total = (await countBySubject(db, args.exam_id)).reduce((sum, s) => sum + s.count, 0);
       const message =
         rejected.length === 0
           ? `${saved.length}개 문제를 저장했습니다.`
@@ -278,10 +278,10 @@ export function createServer(db: Db): McpServer {
         limit: z.coerce.number().int().min(1).max(200).optional().describe('최대 개수, 기본 50'),
       },
     },
-    safe((args) => {
-      requireExam(db, args.exam_id);
-      const questions = listQuestions(db, args.exam_id, { subject: args.subject, limit: args.limit ?? 50 });
-      const by_subject = countBySubject(db, args.exam_id).map((s) => ({ subject: s.subject, count: s.count }));
+    safe(async (args) => {
+      await requireExam(db, args.exam_id);
+      const questions = await listQuestions(db, args.exam_id, { subject: args.subject, limit: args.limit ?? 50 });
+      const by_subject = (await countBySubject(db, args.exam_id)).map((s) => ({ subject: s.subject, count: s.count }));
       return ok({
         count: questions.length,
         by_subject,
@@ -300,9 +300,9 @@ export function createServer(db: Db): McpServer {
         '과목별 문제 수, 푼 문제 수, 정답률(0~1, 응시 기록이 없으면 null)을 반환합니다. Subject-level question counts and correct rates.',
       inputSchema: { exam_id: examId },
     },
-    safe((args) => {
-      requireExam(db, args.exam_id);
-      const subjects = getSubjectStats(db, args.exam_id).map((s) => ({
+    safe(async (args) => {
+      await requireExam(db, args.exam_id);
+      const subjects = (await getSubjectStats(db, args.exam_id)).map((s) => ({
         subject: s.subject,
         question_count: s.questionCount,
         answered_count: s.answeredCount,
@@ -327,9 +327,9 @@ export function createServer(db: Db): McpServer {
         limit: z.coerce.number().int().min(1).max(200).optional().describe('최대 개수, 기본 20'),
       },
     },
-    safe((args) => {
-      requireExam(db, args.exam_id);
-      const items = getWrongAnswers(db, args.exam_id, args.limit ?? 20).map((w) => ({
+    safe(async (args) => {
+      await requireExam(db, args.exam_id);
+      const items = (await getWrongAnswers(db, args.exam_id, args.limit ?? 20)).map((w) => ({
         question_id: w.question.id,
         subject: w.question.subject,
         type: w.question.type,
@@ -368,9 +368,9 @@ export function createServer(db: Db): McpServer {
           .describe('요약본 본문 (마크다운: 제목, 목록, 표, 핵심 용어, 암기 포인트 등)'),
       },
     },
-    safe((args) => {
-      requireExam(db, args.exam_id);
-      const s = saveSummary(db, args.exam_id, { title: args.title, markdown: args.markdown });
+    safe(async (args) => {
+      await requireExam(db, args.exam_id);
+      const s = await saveSummary(db, args.exam_id, { title: args.title, markdown: args.markdown });
       return ok({
         message: '요약본을 저장했습니다.',
         summary: { id: s.id, exam_id: s.examId, title: s.title, created_at: s.createdAt },

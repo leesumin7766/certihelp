@@ -10,7 +10,7 @@
 | **AI 비용 0원 (기본)** | AI는 사용자가 이미 쓰는 Claude / ChatGPT 등의 앱에서 돌아갑니다. CertiHelp는 **MCP 서버**로 그 AI에 "도구"를 제공합니다. |
 | **API 방식은 선택 (BYOK)** | 웹 안에서 바로 AI를 쓰고 싶은 사용자만 **본인 API 키**를 넣어 사용합니다. 운영자가 사용료를 내지 않습니다. |
 | **AI 무관한 문제 형식** | 문제는 고정된 JSON 스키마로 저장되므로 Claude, ChatGPT, Gemini 중 무엇이 만들어도 같은 UI에서 풀 수 있습니다. |
-| **로컬 우선** | DB는 Node 내장 SQLite(`node:sqlite`)를 씁니다. 별도 DB 설치 없이 Windows/macOS/Linux에서 바로 동작합니다. |
+| **로컬 우선** | DB는 libSQL(`@libsql/client`)을 씁니다. 기본은 로컬 SQLite 파일이라 별도 DB 설치 없이 Windows/macOS/Linux에서 바로 동작하고, 배포할 때는 같은 코드로 Turso(호스팅 libSQL)를 가리키면 됩니다. |
 
 ## 전체 구조
 
@@ -28,7 +28,7 @@
               (선택) BYOK: 사용자 API 키로 웹에서 바로 문제 생성
 ```
 
-웹과 MCP 서버는 **같은 SQLite 파일**(`data/certihelp.db`, 환경변수 `CERTIHELP_DB`로 변경 가능)을 공유합니다.
+웹과 MCP 서버는 **같은 DB**를 공유합니다. 로컬에서는 `data/certihelp.db` 파일이고, 환경변수 `CERTIHELP_DB_URL`로 바꿀 수 있습니다. 배포 환경에서는 `TURSO_DATABASE_URL`과 `TURSO_AUTH_TOKEN`을 씁니다.
 그래서 Claude 대화창에서 만든 문제가 웹에 바로 나타납니다.
 
 ### 디렉터리
@@ -115,7 +115,7 @@ Claude Desktop `claude_desktop_config.json`:
     "certihelp": {
       "command": "node",
       "args": ["C:\\Users\\admin\\certihelp\\apps\\mcp\\dist\\index.js"],
-      "env": { "CERTIHELP_DB": "C:\\Users\\admin\\certihelp\\data\\certihelp.db" }
+      "env": { "CERTIHELP_DB_URL": "file:C:/Users/admin/certihelp/data/certihelp.db" }
     }
   }
 }
@@ -222,13 +222,23 @@ claude mcp add certihelp -- node apps/mcp/dist/index.js
 
 ## 실행 방법
 
-요구사항: **Node.js 22.13 이상** (내장 SQLite 사용)
+요구사항: **Node.js 20.9 이상** (Next.js 16 요구사항)
 
 ```bash
 npm install
 npm run build      # MCP 서버 dist 생성 + 웹 빌드
 npm run dev        # 웹: http://localhost:3000
 ```
+
+DB 환경 변수 (모두 선택):
+
+| 변수 | 설명 |
+|---|---|
+| `CERTIHELP_DB_URL` | 연결 주소. 기본은 로컬 파일 `file:<저장소>/data/certihelp.db`. 예: `file:C:/Users/admin/certihelp/data/certihelp.db` |
+| `TURSO_DATABASE_URL` | 원격 Turso DB 주소 (`libsql://...`). 설정하면 로컬 파일 대신 사용 |
+| `TURSO_AUTH_TOKEN` | Turso 인증 토큰 (원격 DB일 때 필요) |
+
+우선순위: `CERTIHELP_DB_URL` → `TURSO_DATABASE_URL` → `CERTIHELP_DB`(이전 버전의 파일 경로, 그대로 동작) → 기본 파일.
 
 테스트:
 
@@ -244,7 +254,7 @@ MCP 연결 방법은 [`apps/mcp/README.md`](apps/mcp/README.md)를 참고하세�
 
 | 단계 | 상태 | 검증 |
 |---|---|---|
-| 0. 기반 (core) | ✅ 완료 | TC-CORE-01~10 (Vitest 67개) |
+| 0. 기반 (core) | ✅ 완료 | TC-CORE-01~10 (Vitest 69개) |
 | 1. MCP 서버 | ✅ 완료 | TC-MCP-01~08 (Vitest 21개) + 빌드된 서버로 실제 흐름 확인 |
 | 2. 웹 풀이 | ✅ 완료 | TC-WEB-01~11 (Playwright) |
 | 3. 요약본 PDF | ✅ 완료 | TC-PDF-01~02 |

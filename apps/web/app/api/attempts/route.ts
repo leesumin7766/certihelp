@@ -45,25 +45,25 @@ export async function POST(req: Request) {
   if (!parsed.ok) return apiError(400, parsed.message);
   const { examId, mode, subject, wrong } = parsed.data;
 
-  const db = getDb();
-  const exam = getExam(db, examId);
+  const db = await getDb();
+  const exam = await getExam(db, examId);
   if (!exam) return apiError(404, '시험을 찾을 수 없습니다.');
 
   const limit = parsed.data.count ?? (mode === 'mock' ? MAX_COUNT : 20);
   let chosen: Question[];
   if (wrong) {
     // Wrong-note mode: every question whose most recent recorded answer is wrong, shuffled, then capped.
-    const pool = getWrongAnswers(db, examId, Number.MAX_SAFE_INTEGER)
+    const pool = (await getWrongAnswers(db, examId, Number.MAX_SAFE_INTEGER))
       .map((w) => w.question)
       .filter((q) => subject === undefined || q.subject === subject);
     chosen = shuffle(pool).slice(0, limit);
     if (chosen.length === 0) return apiError(400, '오답노트에 풀 문제가 없습니다.');
   } else {
-    chosen = listQuestions(db, examId, { subject, random: true, limit });
+    chosen = await listQuestions(db, examId, { subject, random: true, limit });
     if (chosen.length === 0) return apiError(400, '출제할 문제가 없습니다. 먼저 문제를 가져오세요.');
   }
 
-  const attempt = startAttempt(db, examId, mode, chosen.map((q) => q.id));
+  const attempt = await startAttempt(db, examId, mode, chosen.map((q) => q.id));
   const result: StartAttemptResult = {
     attemptId: attempt.id,
     mode,

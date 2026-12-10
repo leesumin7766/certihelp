@@ -13,11 +13,11 @@ export const dynamic = 'force-dynamic';
  */
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const attemptId = parseId((await params).id);
-  const db = getDb();
-  const attempt = attemptId === null ? null : getAttempt(db, attemptId);
+  const db = await getDb();
+  const attempt = attemptId === null ? null : await getAttempt(db, attemptId);
   if (!attempt || attemptId === null) return apiError(404, '응시 기록을 찾을 수 없습니다.');
   if (attempt.finishedAt) return apiError(409, '이미 제출되었거나 중단된 응시입니다. 이어서 풀 수 없습니다.');
-  const exam = getExam(db, attempt.examId);
+  const exam = await getExam(db, attempt.examId);
   if (!exam) return apiError(404, '시험을 찾을 수 없습니다.');
 
   const body: AttemptDetailResult = {
@@ -25,7 +25,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     mode: attempt.mode,
     startedAt: attempt.startedAt,
     exam: { name: exam.name, timeLimitMin: exam.timeLimitMin },
-    questions: getAttemptQuestions(db, attemptId).map(toPublic),
+    questions: (await getAttemptQuestions(db, attemptId)).map(toPublic),
     answers: toRecorded(attempt.mode, attempt.answers),
   };
   return NextResponse.json(body);

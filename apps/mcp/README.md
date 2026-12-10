@@ -13,7 +13,16 @@ npm test -w @certihelp/mcp          # 빌드 후 TC-MCP-01~08 실행
 npm run typecheck -w @certihelp/mcp
 ```
 
-DB 경로는 환경 변수 `CERTIHELP_DB`로 지정합니다. 없으면 저장소의 `data/certihelp.db`를 사용합니다. 웹 앱과 MCP 서버가 같은 파일을 공유할 수 있습니다.
+DB는 libSQL(`@libsql/client`)로 엽니다. 연결 주소는 환경 변수로 지정합니다.
+
+| 변수 | 설명 |
+|---|---|
+| `CERTIHELP_DB_URL` | 연결 주소. 로컬 파일이면 `file:` 주소 (예: `file:C:/Users/admin/certihelp/data/certihelp.db`) |
+| `TURSO_DATABASE_URL` | Turso 원격 DB 주소 (`libsql://...`). 원격을 쓸 때 |
+| `TURSO_AUTH_TOKEN` | Turso 인증 토큰 (원격일 때만) |
+| `CERTIHELP_DB` | (이전 버전 호환) 파일 경로. 그대로 동작하며, 새 설정에서는 `CERTIHELP_DB_URL`을 쓰세요 |
+
+모두 없으면 저장소의 `data/certihelp.db`를 사용합니다. 웹 앱과 MCP 서버가 같은 파일을 공유할 수 있습니다.
 
 ## Claude Desktop 연결
 
@@ -25,7 +34,7 @@ DB 경로는 환경 변수 `CERTIHELP_DB`로 지정합니다. 없으면 저장�
     "certihelp": {
       "command": "node",
       "args": ["C:\\Users\\admin\\certihelp\\apps\\mcp\\dist\\index.js"],
-      "env": { "CERTIHELP_DB": "C:\\Users\\admin\\certihelp\\data\\certihelp.db" }
+      "env": { "CERTIHELP_DB_URL": "file:C:/Users/admin/certihelp/data/certihelp.db" }
     }
   }
 }
@@ -42,7 +51,7 @@ claude mcp add certihelp -- node apps/mcp/dist/index.js
 DB 경로를 바꾸려면 환경 변수를 함께 지정합니다.
 
 ```bash
-claude mcp add certihelp --env CERTIHELP_DB=/path/to/certihelp.db -- node apps/mcp/dist/index.js
+claude mcp add certihelp --env CERTIHELP_DB_URL=file:/path/to/certihelp.db -- node apps/mcp/dist/index.js
 ```
 
 ## 제공 도구

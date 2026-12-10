@@ -1,6 +1,7 @@
 import type { Db } from '../db';
 import type { Material } from '../schema';
-import { all, assertExam, nowIso, tx } from './util';
+import { withTx } from '../db';
+import { all, assertExam, nowIso } from './util';
 
 const CHUNK_CHARS = 800;
 
@@ -44,35 +45,43 @@ function toMaterial(r: MaterialRow): Material {
   return { id: r.id, examId: r.exam_id, title: r.title, createdAt: r.created_at };
 }
 
-export function addMaterial(
+export async function addMaterial(
   db: Db,
   examId: number,
   title: string,
   content: string,
-): { material: Material; chunks: number } {
-  assertExam(db, examId);
+): Promise<{ material: Material; chunks: number }> {
+  await assertExam(db, examId);
   const t = title.trim();
   if (!t) throw new Error('title is required');
-  return tx(db, () => {
-    const createdAt = nowIso();
-    const res = db
-      .prepare('INSERT INTO materials (exam_id, title, content, created_at) VALUES (?, ?, ?, ?)')
-      .run(examId, t, content, createdAt);
-    const materialId = Number(res.lastInsertRowid);
-    const chunks = chunkText(content);
-    const insChunk = db.prepare(
-      'INSERT INTO material_chunks (material_id, exam_id, seq, content) VALUES (?, ?, ?, ?)',
-    );
-    const insFts = db.prepare('INSERT INTO materials_fts (rowid, content, material_id, exam_id) VALUES (?, ?, ?, ?)');
-    chunks.forEach((c, seq) => {
-      const r = insChunk.run(materialId, examId, seq, c);
-      insFts.run(Number(r.lastInsertRowid), c, materialId, examId);
+  const createdAt = nowIso();
+  const pieces = chunkText(content);
+  const materialId = await withTx(db, async (tx) => {
+    const res = await tx.execute({
+      sql: 'INSERT INTO materials (exam_id, title, content, created_at) VALUES (?, ?, ?, ?) RETURNING id',
+      args: [examId, t, content, createdAt],
     });
-    return {
-      material: { id: materialId, examId, title: t, createdAt },
-      chunks: chunks.length,
-    };
+    const id = Number(res.rows[0].id);
+    if (pieces.length > 0) {
+      await tx.batch(
+        pieces.map((c, seq) => ({
+          sql: 'INSERT INTO material_chunks (material_id, exam_id, seq, content) VALUES (?, ?, ?, ?)',
+          args: [id, examId, seq, c],
+        })),
+      );
+      // FTS rowid = chunk id, so the index row is copied from the chunks just inserted.
+      await tx.execute({
+        sql: `INSERT INTO materials_fts (rowid, content, material_id, exam_id)
+              SELECT id, content, material_id, exam_id FROM material_chunks WHERE material_id = ?`,
+        args: [id],
+      });
+    }
+    return id;
   });
+  return {
+    material: { id: materialId, examId, title: t, createdAt },
+    chunks: pieces.length,
+  };
 }
 
 function makeSnippet(content: string, query: string, size = 200): string {
@@ -91,7 +100,7 @@ interface ChunkMatch {
  * Chunks of one exam that contain `q` (full content, not snippets). FTS5 trigram handles Korean
  * substrings; queries shorter than 3 characters (trigram minimum) fall back to LIKE on chunks.
  */
-function matchChunks(db: Db, examId: number, q: string, limit: number): ChunkMatch[] {
+async function matchChunks(db: Db, examId: number, q: string, limit: number): Promise<ChunkMatch[]> {
   if (Array.from(q).length >= 3) {
     const phrase = `"${q.replace(/"/g, '""')}"`;
     return all<ChunkMatch>(
@@ -126,15 +135,15 @@ function matchChunks(db: Db, examId: number, q: string, limit: number): ChunkMat
 /**
  * Keyword search within one exam's materials, returning short snippets around the match.
  */
-export function searchMaterials(
+export async function searchMaterials(
   db: Db,
   examId: number,
   query: string,
   limit = 5,
-): { materialId: number; title: string; snippet: string }[] {
+): Promise<{ materialId: number; title: string; snippet: string }[]> {
   const q = query.trim();
   if (!q) return [];
-  return matchChunks(db, examId, q, limit).map((r) => ({
+  return (await matchChunks(db, examId, q, limit)).map((r) => ({
     materialId: r.material_id,
     title: r.title,
     snippet: makeSnippet(r.content, q),
@@ -153,16 +162,16 @@ export interface MaterialChunk {
  * - Without `query` (or blank): every chunk of the exam, ordered by material then chunk sequence.
  * Callers decide the fallback when a query finds nothing.
  */
-export function getMaterialChunks(
+export async function getMaterialChunks(
   db: Db,
   examId: number,
   opts: { query?: string; limit?: number } = {},
-): MaterialChunk[] {
+): Promise<MaterialChunk[]> {
   const limit = opts.limit ?? 200;
   const q = opts.query?.trim() ?? '';
   const rows = q
-    ? matchChunks(db, examId, q, limit)
-    : all<ChunkMatch>(
+    ? await matchChunks(db, examId, q, limit)
+    : await all<ChunkMatch>(
         db,
         `SELECT c.content AS content, c.material_id AS material_id, m.title AS title
            FROM material_chunks c
@@ -176,10 +185,12 @@ export function getMaterialChunks(
   return rows.map((r) => ({ materialId: r.material_id, title: r.title, content: r.content }));
 }
 
-export function listMaterials(db: Db, examId: number): Material[] {
-  return all<MaterialRow>(
-    db,
-    'SELECT id, exam_id, title, created_at FROM materials WHERE exam_id = ? ORDER BY id',
-    examId,
+export async function listMaterials(db: Db, examId: number): Promise<Material[]> {
+  return (
+    await all<MaterialRow>(
+      db,
+      'SELECT id, exam_id, title, created_at FROM materials WHERE exam_id = ? ORDER BY id',
+      examId,
+    )
   ).map(toMaterial);
 }

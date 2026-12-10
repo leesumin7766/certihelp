@@ -14,20 +14,23 @@ function toSummary(r: SummaryRow): Summary {
   return { id: r.id, examId: r.exam_id, title: r.title, markdown: r.markdown, createdAt: r.created_at };
 }
 
-export function saveSummary(db: Db, examId: number, input: SummaryInput): Summary {
-  assertExam(db, examId);
+export async function saveSummary(db: Db, examId: number, input: SummaryInput): Promise<Summary> {
+  await assertExam(db, examId);
   const v = parseOrThrow(SummaryInput, input);
-  const res = db
-    .prepare('INSERT INTO summaries (exam_id, title, markdown, created_at) VALUES (?, ?, ?, ?)')
-    .run(examId, v.title, v.markdown, nowIso());
-  return getSummary(db, Number(res.lastInsertRowid))!;
+  const res = await db.execute({
+    sql: 'INSERT INTO summaries (exam_id, title, markdown, created_at) VALUES (?, ?, ?, ?) RETURNING *',
+    args: [examId, v.title, v.markdown, nowIso()],
+  });
+  return toSummary(res.rows[0] as unknown as SummaryRow);
 }
 
-export function getSummary(db: Db, id: number): Summary | null {
-  const r = get<SummaryRow>(db, 'SELECT * FROM summaries WHERE id = ?', id);
+export async function getSummary(db: Db, id: number): Promise<Summary | null> {
+  const r = await get<SummaryRow>(db, 'SELECT * FROM summaries WHERE id = ?', id);
   return r ? toSummary(r) : null;
 }
 
-export function listSummaries(db: Db, examId: number): Summary[] {
-  return all<SummaryRow>(db, 'SELECT * FROM summaries WHERE exam_id = ? ORDER BY id DESC', examId).map(toSummary);
+export async function listSummaries(db: Db, examId: number): Promise<Summary[]> {
+  return (await all<SummaryRow>(db, 'SELECT * FROM summaries WHERE exam_id = ? ORDER BY id DESC', examId)).map(
+    toSummary,
+  );
 }

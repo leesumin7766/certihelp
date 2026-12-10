@@ -7,11 +7,11 @@ export const dynamic = 'force-dynamic';
 
 export async function POST(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const attemptId = parseId((await params).id);
-  const db = getDb();
-  const attempt = attemptId === null ? null : getAttempt(db, attemptId);
+  const db = await getDb();
+  const attempt = attemptId === null ? null : await getAttempt(db, attemptId);
   if (!attempt || attemptId === null) return apiError(404, '응시 기록을 찾을 수 없습니다.');
   // A stale tab must not score an attempt that was already submitted or abandoned.
   if (attempt.finishedAt) return apiError(409, '이미 제출되었거나 중단된 응시입니다.');
-  const done = finishAttempt(db, attemptId);
+  const done = await finishAttempt(db, attemptId);
   return NextResponse.json({ attemptId: done.id, score: done.score, correct: done.correct, total: done.total });
 }

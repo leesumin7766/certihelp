@@ -1,7 +1,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { expect, test } from '@playwright/test';
-import { E2E_DB, MCP_ENTRY } from './paths';
+import { E2E_DB_URL, MCP_ENTRY } from './paths';
 import { createExam, lastMockRequest, mcq, saveApiKeyViaSettings, setMockReply } from './helpers';
 
 const SUBJECT = '데이터베이스 구축';
@@ -12,7 +12,7 @@ const MATERIAL_TEXT =
 async function addMaterialViaMcp(examId: number, title: string, content: string) {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined) env[k] = v;
-  env.CERTIHELP_DB = E2E_DB;
+  env.CERTIHELP_DB_URL = E2E_DB_URL;
   const transport = new StdioClientTransport({ command: process.execPath, args: [MCP_ENTRY], env });
   const client = new Client({ name: 'certihelp-e2e', version: '0.0.0' });
   await client.connect(transport);

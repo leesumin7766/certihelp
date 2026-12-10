@@ -32,7 +32,7 @@ export async function POST(req: Request) {
   const parsed = validate(ExamBody, body.value);
   if (!parsed.ok) return apiError(400, parsed.message);
   try {
-    const exam = createExam(getDb(), parsed.data);
+    const exam = await createExam(await getDb(), parsed.data);
     return NextResponse.json({ exam }, { status: 201 });
   } catch (err) {
     return apiError(400, err instanceof Error ? err.message : '시험을 등록하지 못했습니다.');

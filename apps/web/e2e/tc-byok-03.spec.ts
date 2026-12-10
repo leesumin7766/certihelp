@@ -47,7 +47,7 @@ test.describe('TC-BYOK-03', () => {
     await expect(page.getByText('BYOK 테스트 1: 기본키의 조건은?')).toBeVisible();
 
     // Stored with created_by 'api'; the invalid item is not stored.
-    const rows = questionRowsForExam(exam.id);
+    const rows = await questionRowsForExam(exam.id);
     expect(rows.map((r) => r.created_by)).toEqual(['api', 'api']);
     expect(rows.map((r) => r.question)).toEqual(['BYOK 테스트 1: 기본키의 조건은?', 'BYOK 테스트 2: 기본키를 줄여서 부르는 말은?']);
 

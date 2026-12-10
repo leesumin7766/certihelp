@@ -1,7 +1,31 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { openDb, type Db } from '@certihelp/core';
 import { createServer } from '../src/server';
+
+let dir: string | undefined;
+
+// One temp directory per test process, removed when the process exits.
+process.on('exit', () => {
+  if (dir) {
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch {
+      // best effort
+    }
+  }
+});
+
+/** Fresh database in a temp FILE (same storage path as the app). */
+export async function createTestDb(): Promise<Db> {
+  dir ??= mkdtempSync(join(tmpdir(), 'certihelp-mcp-test-'));
+  const file = join(dir, `${randomUUID()}.db`).replace(/\\/g, '/');
+  return openDb({ url: `file:${file}` });
+}
 
 export interface Harness {
   client: Client;
@@ -9,9 +33,9 @@ export interface Harness {
   close: () => Promise<void>;
 }
 
-/** Connects a real MCP client to createServer() over an in-memory transport, on a fresh in-memory DB. */
+/** Connects a real MCP client to createServer() over an in-memory transport, on a fresh temp-file DB. */
 export async function connectInMemory(): Promise<Harness> {
-  const db = openDb(':memory:');
+  const db = await createTestDb();
   const server = createServer(db);
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);

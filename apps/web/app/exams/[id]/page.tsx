@@ -32,14 +32,14 @@ const SAMPLE_JSON = `[
 
 export default async function ExamDashboardPage({ params }: { params: Promise<{ id: string }> }) {
   const examId = parseId((await params).id);
-  const db = getDb();
-  const exam = examId === null ? null : getExam(db, examId);
+  const db = await getDb();
+  const exam = examId === null ? null : await getExam(db, examId);
   if (!exam || examId === null) notFound();
 
-  const stats = getSubjectStats(db, examId);
-  const questionCount = countBySubject(db, examId).reduce((sum, r) => sum + r.count, 0);
-  const attempts = listAttempts(db, examId, 10);
-  const questions = listQuestions(db, examId, { limit: 500 });
+  const stats = await getSubjectStats(db, examId);
+  const questionCount = (await countBySubject(db, examId)).reduce((sum, r) => sum + r.count, 0);
+  const attempts = await listAttempts(db, examId, 10);
+  const questions = await listQuestions(db, examId, { limit: 500 });
 
   const modes = [
     { href: `/exams/${examId}/solve?mode=practice`, label: '연습 모드', desc: '한 문제씩 풀고 바로 정답 확인', primary: true },

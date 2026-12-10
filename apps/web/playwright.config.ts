@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
-import { E2E_DB, MOCK_ANTHROPIC_PORT, MOCK_ANTHROPIC_URL } from './e2e/paths';
+import { E2E_DB_URL, MOCK_ANTHROPIC_PORT, MOCK_ANTHROPIC_URL } from './e2e/paths';
 
 const appDir = fileURLToPath(new URL('.', import.meta.url));
 
@@ -32,7 +32,7 @@ export default defineConfig({
       cwd: appDir,
       url: `http://localhost:${PORT}`,
       // BYOK tests call the mock instead of api.anthropic.com.
-      env: { CERTIHELP_DB: E2E_DB, ANTHROPIC_BASE_URL: MOCK_ANTHROPIC_URL },
+      env: { CERTIHELP_DB_URL: E2E_DB_URL, ANTHROPIC_BASE_URL: MOCK_ANTHROPIC_URL },
       reuseExistingServer: false,
       timeout: 180_000,
     },

@@ -26,14 +26,14 @@ describe('TC-MCP-08 built dist/index.js over stdio', () => {
     expect(existsSync(DIST_ENTRY)).toBe(true);
 
     // Seed one exam into the temp DB, then close it so the child process owns the file.
-    const seed: Db = openDb(dbPath);
-    createExam(seed, { name: 'stdio 시험' });
+    const seed: Db = await openDb({ url: `file:${dbPath.replace(/\\/g, '/')}` });
+    await createExam(seed, { name: 'stdio 시험' });
     seed.close();
 
     const transport = new StdioClientTransport({
       command: process.execPath,
       args: [DIST_ENTRY],
-      env: { ...(process.env as Record<string, string>), CERTIHELP_DB: dbPath },
+      env: { ...(process.env as Record<string, string>), CERTIHELP_DB_URL: `file:${dbPath.replace(/\\/g, '/')}` },
       stderr: 'ignore',
     });
     const client = new Client({ name: 'certihelp-stdio-test', version: '0.0.0' });

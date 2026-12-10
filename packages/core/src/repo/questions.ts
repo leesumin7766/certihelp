@@ -1,6 +1,6 @@
-import type { Db } from '../db';
-import { type CreatedBy, type Question, validateQuestion } from '../schema';
-import { all, assertExam, get, nowIso, tx } from './util';
+import type { Conn, Db } from '../db';
+import { type CreatedBy, type Question, type QuestionInput, validateQuestion } from '../schema';
+import { all, assertExam, batch, get, nowIso } from './util';
 
 export interface QuestionRow {
   id: number;
@@ -34,30 +34,35 @@ export function toQuestion(r: QuestionRow): Question {
   };
 }
 
-export function saveQuestions(
+/**
+ * Validates every item, then inserts the valid ones in one transaction (batch).
+ * Validation is pure, so no statement can fail halfway and leave a partial import.
+ */
+export async function saveQuestions(
   db: Db,
   examId: number,
   raws: unknown[],
   createdBy: CreatedBy,
-): { saved: Question[]; rejected: { index: number; error: string }[] } {
-  assertExam(db, examId);
-  const saved: Question[] = [];
+): Promise<{ saved: Question[]; rejected: { index: number; error: string }[] }> {
+  await assertExam(db, examId);
   const rejected: { index: number; error: string }[] = [];
+  const valid: QuestionInput[] = [];
+  raws.forEach((raw, index) => {
+    const v = validateQuestion(raw);
+    if (v.ok) valid.push(v.value);
+    else rejected.push({ index, error: v.error });
+  });
+  if (valid.length === 0) return { saved: [], rejected };
 
-  tx(db, () => {
-    const ins = db.prepare(
-      `INSERT INTO questions
-         (exam_id, subject, type, question, choices, answer, explanation, difficulty, source_ref, created_by, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    );
-    raws.forEach((raw, index) => {
-      const v = validateQuestion(raw);
-      if (!v.ok) {
-        rejected.push({ index, error: v.error });
-        return;
-      }
-      const q = v.value;
-      const res = ins.run(
+  const createdAt = nowIso();
+  const results = await batch(
+    db,
+    valid.map((q) => ({
+      sql: `INSERT INTO questions
+              (exam_id, subject, type, question, choices, answer, explanation, difficulty, source_ref, created_by, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            RETURNING *`,
+      args: [
         examId,
         q.subject,
         q.type,
@@ -68,40 +73,39 @@ export function saveQuestions(
         q.difficulty,
         q.sourceRef ?? null,
         createdBy,
-        nowIso(),
-      );
-      saved.push(getQuestion(db, Number(res.lastInsertRowid))!);
-    });
-  });
-
+        createdAt,
+      ],
+    })),
+  );
+  const saved = results.map((r) => toQuestion(r.rows[0] as unknown as QuestionRow));
   return { saved, rejected };
 }
 
-export function listQuestions(
+export async function listQuestions(
   db: Db,
   examId: number,
   opts: { subject?: string; limit?: number; random?: boolean } = {},
-): Question[] {
+): Promise<Question[]> {
   const limit = opts.limit ?? 100;
   const order = opts.random ? 'RANDOM()' : 'id';
   const rows = opts.subject
-    ? all<QuestionRow>(
+    ? await all<QuestionRow>(
         db,
         `SELECT * FROM questions WHERE exam_id = ? AND subject = ? ORDER BY ${order} LIMIT ?`,
         examId,
         opts.subject,
         limit,
       )
-    : all<QuestionRow>(db, `SELECT * FROM questions WHERE exam_id = ? ORDER BY ${order} LIMIT ?`, examId, limit);
+    : await all<QuestionRow>(db, `SELECT * FROM questions WHERE exam_id = ? ORDER BY ${order} LIMIT ?`, examId, limit);
   return rows.map(toQuestion);
 }
 
-export function getQuestion(db: Db, id: number): Question | null {
-  const r = get<QuestionRow>(db, 'SELECT * FROM questions WHERE id = ?', id);
+export async function getQuestion(db: Conn, id: number): Promise<Question | null> {
+  const r = await get<QuestionRow>(db, 'SELECT * FROM questions WHERE id = ?', id);
   return r ? toQuestion(r) : null;
 }
 
-export function countBySubject(db: Db, examId: number): { subject: string; count: number }[] {
+export async function countBySubject(db: Db, examId: number): Promise<{ subject: string; count: number }[]> {
   return all<{ subject: string; count: number }>(
     db,
     'SELECT subject, COUNT(*) AS count FROM questions WHERE exam_id = ? GROUP BY subject ORDER BY subject',

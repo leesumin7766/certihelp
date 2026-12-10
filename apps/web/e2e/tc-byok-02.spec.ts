@@ -40,7 +40,7 @@ test.describe('TC-BYOK-02', () => {
     for (const entry of sent) expect(entry).not.toContain(apiKey);
 
     // Not stored anywhere in the database: every table's rows and the raw db/WAL bytes.
-    expect(findInDatabase(apiKey)).toEqual([]);
-    expect(findInDatabase('certihelp.apiKey')).toEqual([]);
+    expect(await findInDatabase(apiKey)).toEqual([]);
+    expect(await findInDatabase('certihelp.apiKey')).toEqual([]);
   });
 });

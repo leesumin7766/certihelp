@@ -24,13 +24,13 @@ describe('TC-MCP-07 save_summary then read from core', () => {
     expect(res.isError).toBeFalsy();
     const id = payload(res).summary.id as number;
 
-    const got = getSummary(db, id);
+    const got = await getSummary(db, id);
     expect(got).not.toBeNull();
     expect(got!.examId).toBe(examId);
     expect(got!.title).toBe('정규화 요약');
     expect(got!.markdown).toBe(markdown);
 
-    const list = listSummaries(db, examId);
+    const list = await listSummaries(db, examId);
     expect(list.map((s) => s.id)).toEqual([id]);
   });
 });

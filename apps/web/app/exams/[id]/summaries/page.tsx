@@ -10,11 +10,11 @@ export const dynamic = 'force-dynamic';
 
 export default async function SummariesPage({ params }: { params: Promise<{ id: string }> }) {
   const examId = parseId((await params).id);
-  const db = getDb();
-  const exam = examId === null ? null : getExam(db, examId);
+  const db = await getDb();
+  const exam = examId === null ? null : await getExam(db, examId);
   if (!exam || examId === null) notFound();
 
-  const summaries = listSummaries(db, examId);
+  const summaries = await listSummaries(db, examId);
 
   return (
     <div className="space-y-6">

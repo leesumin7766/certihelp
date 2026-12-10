@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@certihelp/core": "*",
+    "@libsql/client": "^0.18.0",
     "@tailwindcss/typography": "^0.5.20",
     "next": "^16.5.0",
     "react": "^19.2.0",

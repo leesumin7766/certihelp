@@ -1,10 +1,10 @@
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { openDb } from '@certihelp/core';
+import { openDb, resolveDbUrl } from '@certihelp/core';
 import { createServer } from './server';
 
 // stdout is the MCP protocol channel: never write to it. Logs go to stderr.
 async function main(): Promise<void> {
-  const db = openDb();
+  const db = await openDb();
   const server = createServer(db);
   const transport = new StdioServerTransport();
 
@@ -19,7 +19,7 @@ async function main(): Promise<void> {
   process.on('SIGTERM', shutdown);
 
   await server.connect(transport);
-  console.error(`[certihelp-mcp] ready (CERTIHELP_DB=${process.env.CERTIHELP_DB ?? '<default>'})`);
+  console.error(`[certihelp-mcp] ready (db=${resolveDbUrl()})`);
 }
 
 main().catch((err) => {

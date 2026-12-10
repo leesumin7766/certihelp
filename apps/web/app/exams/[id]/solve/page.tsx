@@ -23,8 +23,8 @@ export default async function SolvePage({
   searchParams: Promise<Search>;
 }) {
   const examId = parseId((await params).id);
-  const db = getDb();
-  const exam = examId === null ? null : getExam(db, examId);
+  const db = await getDb();
+  const exam = examId === null ? null : await getExam(db, examId);
   if (!exam || examId === null) notFound();
 
   const sp = await searchParams;
@@ -49,9 +49,9 @@ export default async function SolvePage({
   // An unfinished attempt of this mode can be continued. Wrong-note runs and ?new=1 always start fresh.
   let resume: ResumeInfo | undefined;
   if (!wrong && first(sp.new) !== '1') {
-    const active = getActiveAttempt(db, examId, mode);
+    const active = await getActiveAttempt(db, examId, mode);
     if (active) {
-      const detail = getAttempt(db, active.id)!;
+      const detail = (await getAttempt(db, active.id))!;
       resume = {
         attemptId: active.id,
         startedAt: active.startedAt,

@@ -24,21 +24,20 @@ function toExam(r: ExamRow): Exam {
   };
 }
 
-export function createExam(db: Db, input: ExamInput): Exam {
+export async function createExam(db: Db, input: ExamInput): Promise<Exam> {
   const v = parseOrThrow(ExamInput, input);
-  const res = db
-    .prepare(
-      'INSERT INTO exams (name, description, subjects, time_limit_min, pass_score, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-    )
-    .run(v.name, v.description || null, JSON.stringify(v.subjects), v.timeLimitMin, v.passScore, nowIso());
-  return getExam(db, Number(res.lastInsertRowid))!;
+  const res = await db.execute({
+    sql: 'INSERT INTO exams (name, description, subjects, time_limit_min, pass_score, created_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING *',
+    args: [v.name, v.description || null, JSON.stringify(v.subjects), v.timeLimitMin, v.passScore, nowIso()],
+  });
+  return toExam(res.rows[0] as unknown as ExamRow);
 }
 
-export function getExam(db: Db, id: number): Exam | null {
-  const r = get<ExamRow>(db, 'SELECT * FROM exams WHERE id = ?', id);
+export async function getExam(db: Db, id: number): Promise<Exam | null> {
+  const r = await get<ExamRow>(db, 'SELECT * FROM exams WHERE id = ?', id);
   return r ? toExam(r) : null;
 }
 
-export function listExams(db: Db): Exam[] {
-  return all<ExamRow>(db, 'SELECT * FROM exams ORDER BY id').map(toExam);
+export async function listExams(db: Db): Promise<Exam[]> {
+  return (await all<ExamRow>(db, 'SELECT * FROM exams ORDER BY id')).map(toExam);
 }

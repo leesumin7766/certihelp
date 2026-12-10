@@ -1,7 +1,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { expect, test } from '@playwright/test';
-import { E2E_DB, MCP_ENTRY } from './paths';
+import { E2E_DB_URL, MCP_ENTRY } from './paths';
 import { createExam } from './helpers';
 
 test.describe('TC-WEB-08', () => {
@@ -12,7 +12,7 @@ test.describe('TC-WEB-08', () => {
     // Start the real MCP stdio server against the same database file the web app reads.
     const env: Record<string, string> = {};
     for (const [k, v] of Object.entries(process.env)) if (v !== undefined) env[k] = v;
-    env.CERTIHELP_DB = E2E_DB;
+    env.CERTIHELP_DB_URL = E2E_DB_URL;
     const transport = new StdioClientTransport({ command: process.execPath, args: [MCP_ENTRY], env });
     const client = new Client({ name: 'certihelp-e2e', version: '0.0.0' });
     await client.connect(transport);

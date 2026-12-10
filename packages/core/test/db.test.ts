@@ -1,64 +1,123 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
-import { openDb, migrate, createExam, listAttempts, startAttempt, saveQuestions } from '../src/index';
+import { createClient } from '@libsql/client';
+import { openDb, migrate, createExam, listAttempts, startAttempt, saveQuestions, resolveDbUrl } from '../src/index';
+import { createTestDb } from './helpers';
 
 const TABLES = [
   'exams', 'materials', 'material_chunks', 'materials_fts', 'questions',
   'attempts', 'attempt_questions', 'attempt_answers', 'summaries',
 ];
 
+async function appliedVersions(db: { execute: (sql: string) => Promise<{ rows: Record<string, unknown>[] }> }) {
+  return (await db.execute('SELECT version FROM _migrations ORDER BY version')).rows.map((r) => Number(r.version));
+}
+
 describe('db', () => {
-  it('TC-CORE-01 creates all tables on a new DB and migrations are idempotent', () => {
-    const db = openDb(':memory:');
-    const names = (db.prepare("SELECT name FROM sqlite_master WHERE type IN ('table')").all() as { name: string }[])
-      .map((r) => r.name);
+  it('TC-CORE-01 creates all tables on a new DB and migrations are idempotent', async () => {
+    const db = await createTestDb();
+    const names = (await db.execute("SELECT name FROM sqlite_master WHERE type IN ('table')")).rows.map((r) =>
+      String(r.name),
+    );
     for (const t of TABLES) expect(names).toContain(t);
-    expect((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBeGreaterThan(0);
+    expect(await appliedVersions(db)).toEqual([1, 2]);
 
-    expect(() => migrate(db)).not.toThrow();
-    expect(() => migrate(db)).not.toThrow();
+    await migrate(db);
+    await migrate(db);
+    expect(await appliedVersions(db)).toEqual([1, 2]);
     db.close();
   });
 
-  it('TC-CORE-01 enables foreign keys', () => {
-    const db = openDb(':memory:');
-    expect((db.prepare('PRAGMA foreign_keys').get() as { foreign_keys: number }).foreign_keys).toBe(1);
+  it('TC-CORE-01 enables foreign keys and enforces them', async () => {
+    const db = await openDb({ url: ':memory:' });
+    expect(Number((await db.execute('PRAGMA foreign_keys')).rows[0].foreign_keys)).toBe(1);
+    await expect(
+      db.execute("INSERT INTO materials (exam_id, title, content, created_at) VALUES (999, 't', 'c', 'x')"),
+    ).rejects.toThrow(/FOREIGN KEY/);
     db.close();
   });
 
-  it('TC-CORE-01 upgrades a v1 database file (no abandoned column) and keeps its data', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'certihelp-mig-'));
-    const file = join(dir, 'old.db');
+  it('resolves the connection URL: argument, CERTIHELP_DB_URL, TURSO_DATABASE_URL, CERTIHELP_DB, default', () => {
+    const keys = ['CERTIHELP_DB_URL', 'TURSO_DATABASE_URL', 'CERTIHELP_DB'] as const;
+    const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
     try {
-      // Build a v2 DB, then turn it into the v1 shape: drop the column and set user_version back to 1.
-      const fresh = openDb(file);
-      const examId = createExam(fresh, { name: '이전 시험' }).id;
-      const qid = saveQuestions(fresh, examId, [{ subject: 'A', type: 'multiple_choice', question: 'q', choices: ['a', 'b'], answer: 1 }], 'mcp').saved[0].id;
-      const att = startAttempt(fresh, examId, 'practice', [qid]);
-      fresh.exec('ALTER TABLE attempts DROP COLUMN abandoned');
-      fresh.exec('PRAGMA user_version = 1');
-      fresh.close();
+      for (const k of keys) delete process.env[k];
+      expect(resolveDbUrl({ url: ':memory:' })).toBe(':memory:');
+      expect(resolveDbUrl({ defaultFile: '/srv/x/certihelp.db' })).toBe('file:/srv/x/certihelp.db');
+      expect(resolveDbUrl()).toMatch(/^file:.*certihelp\.db$/);
 
-      const legacy = new DatabaseSync(file);
-      expect((legacy.prepare('PRAGMA table_info(attempts)').all() as { name: string }[]).map((c) => c.name)).not.toContain('abandoned');
-      legacy.close();
-
-      const db = openDb(file);
-      const cols = (db.prepare('PRAGMA table_info(attempts)').all() as { name: string; dflt_value: string | null }[]);
-      const col = cols.find((c) => c.name === 'abandoned');
-      expect(col).toBeDefined();
-      expect(col!.dflt_value).toBe('0');
-      expect((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(2);
-      expect(listAttempts(db, examId).map((a) => a.id)).toEqual([att.id]);
-      expect(listAttempts(db, examId)[0].abandoned).toBe(false);
-      // Running migrations again on the upgraded file is a no-op.
-      expect(() => migrate(db)).not.toThrow();
-      db.close();
+      process.env.CERTIHELP_DB = '/legacy/path.db';
+      expect(resolveDbUrl()).toBe('file:/legacy/path.db');
+      process.env.TURSO_DATABASE_URL = 'libsql://demo.turso.io';
+      expect(resolveDbUrl()).toBe('libsql://demo.turso.io');
+      process.env.CERTIHELP_DB_URL = 'file:/new/path.db';
+      expect(resolveDbUrl()).toBe('file:/new/path.db');
+      expect(resolveDbUrl({ url: 'file:/arg.db' })).toBe('file:/arg.db');
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      for (const k of keys) {
+        if (saved[k] === undefined) delete process.env[k];
+        else process.env[k] = saved[k];
+      }
     }
+  });
+
+  describe('legacy databases (pre-libSQL: PRAGMA user_version, no _migrations)', () => {
+    let dir: string | undefined;
+    afterEach(() => {
+      if (dir) rmSync(dir, { recursive: true, force: true });
+      dir = undefined;
+    });
+
+    /** Builds a file in the shape the previous code left behind, with user_version = `version`. */
+    async function makeLegacyFile(version: 1 | 2): Promise<{ file: string; url: string; examId: number; attemptId: number }> {
+      dir = mkdtempSync(join(tmpdir(), 'certihelp-mig-'));
+      const file = join(dir, 'old.db');
+      const url = `file:${file.replace(/\\/g, '/')}`;
+      const fresh = await openDb({ url });
+      const examId = (await createExam(fresh, { name: '이전 시험' })).id;
+      const qid = (await saveQuestions(
+        fresh,
+        examId,
+        [{ subject: 'A', type: 'multiple_choice', question: 'q', choices: ['a', 'b'], answer: 1 }],
+        'mcp',
+      )).saved[0].id;
+      const attemptId = (await startAttempt(fresh, examId, 'practice', [qid])).id;
+      await fresh.execute('DROP TABLE _migrations');
+      if (version === 1) await fresh.execute('ALTER TABLE attempts DROP COLUMN abandoned');
+      await fresh.execute(`PRAGMA user_version = ${version}`);
+      fresh.close();
+      return { file, url, examId, attemptId };
+    }
+
+    it('TC-CORE-01 upgrades a v1 database file (no abandoned column) and keeps its data', async () => {
+      const { url, examId, attemptId } = await makeLegacyFile(1);
+      const raw = createClient({ url });
+      expect((await raw.execute('PRAGMA table_info(attempts)')).rows.map((c) => c.name)).not.toContain('abandoned');
+      expect((await raw.execute("SELECT COUNT(*) AS n FROM sqlite_master WHERE name = '_migrations'")).rows[0].n).toBe(0);
+      raw.close();
+
+      const db = await openDb({ url });
+      const col = (await db.execute('PRAGMA table_info(attempts)')).rows.find((c) => c.name === 'abandoned');
+      expect(col).toBeDefined();
+      expect(String(col!.dflt_value)).toBe('0');
+      expect(await appliedVersions(db)).toEqual([1, 2]);
+      const listed = await listAttempts(db, examId);
+      expect(listed.map((a) => a.id)).toEqual([attemptId]);
+      expect(listed[0].abandoned).toBe(false);
+      await migrate(db); // re-running on the upgraded file is a no-op
+      expect(await appliedVersions(db)).toEqual([1, 2]);
+      db.close();
+    });
+
+    it('TC-CORE-01 bootstraps _migrations from user_version 2 without re-running v2', async () => {
+      // v2 is not safe to re-run blindly (ALTER TABLE ADD COLUMN would fail), so the bootstrap must skip it.
+      const { url, examId, attemptId } = await makeLegacyFile(2);
+      const db = await openDb({ url });
+      expect(await appliedVersions(db)).toEqual([1, 2]);
+      expect((await listAttempts(db, examId)).map((a) => a.id)).toEqual([attemptId]);
+      db.close();
+    });
   });
 });

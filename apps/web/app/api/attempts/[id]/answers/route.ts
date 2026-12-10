@@ -13,8 +13,8 @@ const AnswerBody = z.object({
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const attemptId = parseId((await params).id);
-  const db = getDb();
-  const attempt = attemptId === null ? null : getAttempt(db, attemptId);
+  const db = await getDb();
+  const attempt = attemptId === null ? null : await getAttempt(db, attemptId);
   if (!attempt) return apiError(404, '응시 기록을 찾을 수 없습니다.');
   if (attempt.finishedAt) return apiError(409, '이미 제출된 시험입니다.');
 
@@ -24,7 +24,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (!parsed.ok) return apiError(400, parsed.message);
   const { questionId, selected } = parsed.data;
 
-  const question = getQuestion(db, questionId);
+  const question = await getQuestion(db, questionId);
   if (!question) return apiError(404, '문제를 찾을 수 없습니다.');
   if (question.type === 'multiple_choice') {
     if (typeof selected !== 'number' || selected < 0 || selected >= question.choices.length) {
@@ -35,7 +35,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }
 
   try {
-    const { isCorrect } = recordAnswer(db, attempt.id, questionId, selected);
+    const { isCorrect } = await recordAnswer(db, attempt.id, questionId, selected);
     if (attempt.mode === 'practice') {
       return NextResponse.json({ isCorrect, answer: question.answer, explanation: question.explanation });
     }

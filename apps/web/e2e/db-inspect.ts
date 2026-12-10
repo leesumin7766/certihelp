@@ -1,26 +1,29 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
-import { E2E_DB } from './paths';
+import { type Client, createClient } from '@libsql/client';
+import { E2E_DB, E2E_DB_URL } from './paths';
 
 /** Every row of every user table, as JSON text. Used to prove a secret was never persisted. */
-function dumpAllRows(db: DatabaseSync): string {
-  const tables = db
-    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
-    .all() as { name: string }[];
-  return tables
-    .map((t) => `${t.name}:${JSON.stringify(db.prepare(`SELECT * FROM "${t.name}"`).all())}`)
-    .join('\n');
+async function dumpAllRows(db: Client): Promise<string> {
+  const tables = (
+    await db.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+  ).rows;
+  const parts: string[] = [];
+  for (const t of tables) {
+    const rows = (await db.execute(`SELECT * FROM "${String(t.name)}"`)).rows;
+    parts.push(`${String(t.name)}:${JSON.stringify(rows.map((r) => Object.values(r).map(String)))}`);
+  }
+  return parts.join('\n');
 }
 
 /**
  * Returns where `needle` appears: in any table's rows, or as raw bytes in the database file or its WAL.
  * An empty array means the value is not stored anywhere in the database.
  */
-export function findInDatabase(needle: string): string[] {
+export async function findInDatabase(needle: string): Promise<string[]> {
   const hits: string[] = [];
-  const db = new DatabaseSync(E2E_DB);
+  const db = createClient({ url: E2E_DB_URL, intMode: 'number' });
   try {
-    if (dumpAllRows(db).includes(needle)) hits.push('table rows');
+    if ((await dumpAllRows(db)).includes(needle)) hits.push('table rows');
   } finally {
     db.close();
   }
@@ -31,12 +34,14 @@ export function findInDatabase(needle: string): string[] {
 }
 
 /** Rows of one exam's questions with their created_by marker (verifies how questions were stored). */
-export function questionRowsForExam(examId: number): { question: string; created_by: string }[] {
-  const db = new DatabaseSync(E2E_DB);
+export async function questionRowsForExam(examId: number): Promise<{ question: string; created_by: string }[]> {
+  const db = createClient({ url: E2E_DB_URL, intMode: 'number' });
   try {
-    return db
-      .prepare('SELECT question, created_by FROM questions WHERE exam_id = ? ORDER BY id')
-      .all(examId) as { question: string; created_by: string }[];
+    const res = await db.execute({
+      sql: 'SELECT question, created_by FROM questions WHERE exam_id = ? ORDER BY id',
+      args: [examId],
+    });
+    return res.rows.map((r) => ({ question: String(r.question), created_by: String(r.created_by) }));
   } finally {
     db.close();
   }

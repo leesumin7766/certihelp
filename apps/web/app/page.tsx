@@ -5,12 +5,14 @@ import { ExamCreateForm } from './exam-create-form';
 
 export const dynamic = 'force-dynamic';
 
-export default function HomePage() {
-  const db = getDb();
-  const exams = listExams(db).map((exam) => ({
-    ...exam,
-    questionCount: countBySubject(db, exam.id).reduce((sum, r) => sum + r.count, 0),
-  }));
+export default async function HomePage() {
+  const db = await getDb();
+  const exams = await Promise.all(
+    (await listExams(db)).map(async (exam) => ({
+      ...exam,
+      questionCount: (await countBySubject(db, exam.id)).reduce((sum, r) => sum + r.count, 0),
+    })),
+  );
 
   return (
     <div className="grid gap-8 md:grid-cols-[1fr_20rem]">

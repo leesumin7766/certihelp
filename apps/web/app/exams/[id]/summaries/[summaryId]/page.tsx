@@ -14,23 +14,23 @@ export const dynamic = 'force-dynamic';
 type Params = { id: string; summaryId: string };
 
 /** Loads the summary only if it belongs to the exam in the URL; anything else is a 404. */
-function loadSummary({ id, summaryId }: Params) {
+async function loadSummary({ id, summaryId }: Params) {
   const examId = parseId(id);
   const summaryNo = parseId(summaryId);
-  const db = getDb();
-  const exam = examId === null ? null : getExam(db, examId);
-  const summary = summaryNo === null ? null : getSummary(db, summaryNo);
+  const db = await getDb();
+  const exam = examId === null ? null : await getExam(db, examId);
+  const summary = summaryNo === null ? null : await getSummary(db, summaryNo);
   if (!exam || !summary || examId === null || summary.examId !== examId) return null;
   return { exam, summary };
 }
 
 export async function generateMetadata({ params }: { params: Promise<Params> }): Promise<Metadata> {
-  const found = loadSummary(await params);
+  const found = await loadSummary(await params);
   return { title: found ? found.summary.title : 'CertiHelp' };
 }
 
 export default async function SummaryPage({ params }: { params: Promise<Params> }) {
-  const found = loadSummary(await params);
+  const found = await loadSummary(await params);
   if (!found) notFound();
   const { exam, summary } = found;
 

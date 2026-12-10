@@ -1,16 +1,65 @@
-import { DatabaseSync } from 'node:sqlite';
+import { createClient, type Client, type Transaction } from '@libsql/client';
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export type Db = DatabaseSync;
+/** Connection handle. Local file (`file:`), in-memory (`:memory:`) or remote Turso (`libsql://`). */
+export type Db = Client;
+/** Either the connection or an open transaction; repo helpers accept both. */
+export type Conn = Db | Transaction;
 
 const here = dirname(fileURLToPath(import.meta.url)); // <repo>/packages/core/src
-const DEFAULT_DB_PATH = resolve(here, '../../../data/certihelp.db');
+const DEFAULT_DB_FILE = resolve(here, '../../../data/certihelp.db');
 
-type Migration = string | ((db: Db) => void);
+export interface OpenDbOptions {
+  /** libSQL URL (`file:...`, `:memory:`, `libsql://...`). Overrides the env variables. */
+  url?: string;
+  /** Auth token for remote databases. Overrides TURSO_AUTH_TOKEN. */
+  authToken?: string;
+  /**
+   * Local file used when neither the argument nor the env variables give a URL.
+   * Defaults to <repo>/data/certihelp.db. Hosts that bundle this package (Next.js) pass
+   * their own path, because import.meta.url does not point at the source tree there.
+   */
+  defaultFile?: string;
+}
 
-/** Ordered migrations. Index i upgrades user_version i -> i+1. Never edit a shipped entry. */
+/** Scheme-prefixed value (`file:`, `libsql:`, `https:`) or `:memory:`; anything else is a file path. */
+function isUrl(value: string): boolean {
+  return value === ':memory:' || /^[a-z][a-z0-9+.-]+:/i.test(value);
+}
+
+function normalizeUrl(value: string): string {
+  if (isUrl(value)) return value;
+  // Plain paths (legacy CERTIHELP_DB) become absolute file: URLs with forward slashes,
+  // e.g. "C:\\Users\\me\\data.db" -> "file:C:/Users/me/data.db".
+  return `file:${resolve(value).replace(/\\/g, '/')}`;
+}
+
+/** Resolves the connection URL: opts.url -> CERTIHELP_DB_URL -> TURSO_DATABASE_URL -> CERTIHELP_DB -> default file. */
+export function resolveDbUrl(opts: OpenDbOptions = {}): string {
+  const env = process.env;
+  for (const candidate of [opts.url, env.CERTIHELP_DB_URL, env.TURSO_DATABASE_URL]) {
+    if (candidate && candidate.trim()) return normalizeUrl(candidate.trim());
+  }
+  if (env.CERTIHELP_DB && env.CERTIHELP_DB.trim()) return normalizeUrl(env.CERTIHELP_DB.trim());
+  return normalizeUrl(opts.defaultFile ?? DEFAULT_DB_FILE);
+}
+
+/** Local file path behind a `file:` URL, or null for `:memory:` and remote URLs. */
+function localFilePath(url: string): string | null {
+  if (url === ':memory:') return null;
+  if (url.startsWith('file://')) return fileURLToPath(url);
+  if (url.startsWith('file:')) return url.slice('file:'.length);
+  return null;
+}
+
+type Migration = string | ((t: Transaction) => Promise<void>);
+
+/**
+ * Ordered migrations. Entry i (0-based) is version i+1, recorded in `_migrations`.
+ * Never edit a shipped entry; append new ones.
+ */
 const MIGRATIONS: Migration[] = [
   `
   CREATE TABLE IF NOT EXISTS exams (
@@ -104,47 +153,111 @@ const MIGRATIONS: Migration[] = [
   `,
   // v2: attempts can be abandoned ("새로 시작") instead of left "진행 중" forever.
   // Databases created before this version have no column; the check makes the step safe to re-run.
-  (db) => {
-    if (!hasColumn(db, 'attempts', 'abandoned')) {
-      db.exec('ALTER TABLE attempts ADD COLUMN abandoned INTEGER NOT NULL DEFAULT 0 CHECK (abandoned IN (0, 1))');
+  async (t) => {
+    const cols = (await t.execute('PRAGMA table_info(attempts)')).rows;
+    if (!cols.some((c) => c.name === 'abandoned')) {
+      await t.execute(
+        'ALTER TABLE attempts ADD COLUMN abandoned INTEGER NOT NULL DEFAULT 0 CHECK (abandoned IN (0, 1))',
+      );
     }
   },
 ];
 
-function hasColumn(db: Db, table: string, column: string): boolean {
-  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
-  return cols.some((c) => c.name === column);
+/**
+ * Runs fn in a write transaction (BEGIN IMMEDIATE); commits on success, rolls back on throw.
+ * Foreign keys are re-enabled first: PRAGMAs are per connection, and a remote transaction may run
+ * on a different connection than the one openDb configured. PRAGMA is a no-op inside a transaction,
+ * so it has to come before BEGIN.
+ */
+export async function withTx<T>(db: Db, fn: (t: Transaction) => Promise<T>): Promise<T> {
+  await db.execute('PRAGMA foreign_keys = ON');
+  const t = await db.transaction('write');
+  try {
+    const result = await fn(t);
+    await t.commit();
+    return result;
+  } catch (err) {
+    await t.rollback().catch(() => undefined); // commit may already have ended the transaction
+    throw err;
+  } finally {
+    t.close();
+  }
 }
 
-/** Opens (and creates if needed) the database and runs migrations. */
-export function openDb(path?: string): Db {
-  const p = path ?? process.env.CERTIHELP_DB ?? DEFAULT_DB_PATH;
-  const isMemory = p === ':memory:';
-  if (!isMemory) mkdirSync(dirname(resolve(p)), { recursive: true });
-  const db = new DatabaseSync(p);
-  db.exec('PRAGMA foreign_keys = ON');
-  if (!isMemory) {
-    db.exec('PRAGMA journal_mode = WAL');
-    db.exec('PRAGMA busy_timeout = 5000'); // web app and MCP server share the file
+/** Opens (and creates if needed) the database and applies pending migrations. */
+export async function openDb(opts: OpenDbOptions = {}): Promise<Db> {
+  const url = resolveDbUrl(opts);
+  const authToken = opts.authToken ?? process.env.TURSO_AUTH_TOKEN;
+  const file = localFilePath(url);
+  if (file) mkdirSync(dirname(resolve(file)), { recursive: true });
+
+  const db = createClient({ url, authToken, intMode: 'number' });
+  try {
+    await db.execute('PRAGMA foreign_keys = ON');
+    if (file) {
+      // Web app and MCP server share the file. Remote databases have no local WAL/busy handling.
+      await db.execute('PRAGMA busy_timeout = 5000');
+      await db.execute('PRAGMA journal_mode = WAL');
+    }
+    await migrate(db);
+  } catch (err) {
+    db.close();
+    throw err;
   }
-  migrate(db);
   return db;
 }
 
-/** Applies pending migrations. Safe to call repeatedly. */
-export function migrate(db: Db): void {
-  const current = (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
-  for (let v = current; v < MIGRATIONS.length; v++) {
-    db.exec('BEGIN');
-    try {
-      const step = MIGRATIONS[v];
-      if (typeof step === 'string') db.exec(step);
-      else step(db);
-      db.exec(`PRAGMA user_version = ${v + 1}`);
-      db.exec('COMMIT');
-    } catch (err) {
-      db.exec('ROLLBACK');
-      throw err;
+async function tableExists(db: Conn, name: string): Promise<boolean> {
+  const r = await db.execute({ sql: "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", args: [name] });
+  return r.rows.length > 0;
+}
+
+async function legacyUserVersion(db: Conn): Promise<number> {
+  const r = await db.execute('PRAGMA user_version');
+  return Number(r.rows[0]?.user_version ?? 0);
+}
+
+/**
+ * Applies pending migrations. Safe to call repeatedly and from several processes at once:
+ * each step re-checks `_migrations` inside its own write transaction.
+ *
+ * Databases created by the earlier built-in-SQLite version of this code tracked progress in `PRAGMA user_version`.
+ * When `_migrations` does not exist yet and user_version > 0, those versions are recorded as applied.
+ */
+export async function migrate(db: Db): Promise<void> {
+  const hadTable = await tableExists(db, '_migrations');
+  await db.execute(
+    'CREATE TABLE IF NOT EXISTS _migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)',
+  );
+  if (!hadTable) {
+    const legacy = Math.min(await legacyUserVersion(db), MIGRATIONS.length);
+    if (legacy > 0) {
+      await withTx(db, async (t) => {
+        for (let v = 1; v <= legacy; v++) {
+          await t.execute({
+            sql: 'INSERT OR IGNORE INTO _migrations (version, applied_at) VALUES (?, ?)',
+            args: [v, new Date().toISOString()],
+          });
+        }
+      });
     }
+  }
+
+  const applied = new Set(
+    (await db.execute('SELECT version FROM _migrations')).rows.map((r) => Number(r.version)),
+  );
+  for (let v = 1; v <= MIGRATIONS.length; v++) {
+    if (applied.has(v)) continue; // fast path: no write lock when nothing is pending
+    await withTx(db, async (t) => {
+      const done = await t.execute({ sql: 'SELECT 1 AS x FROM _migrations WHERE version = ?', args: [v] });
+      if (done.rows.length > 0) return;
+      const step = MIGRATIONS[v - 1];
+      if (typeof step === 'string') await t.executeMultiple(step);
+      else await step(t);
+      await t.execute({
+        sql: 'INSERT INTO _migrations (version, applied_at) VALUES (?, ?)',
+        args: [v, new Date().toISOString()],
+      });
+    });
   }
 }

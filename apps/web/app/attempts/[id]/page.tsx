@@ -18,14 +18,14 @@ const BADGE: Record<Status, { label: string; cls: string }> = {
 
 export default async function AttemptResultPage({ params }: { params: Promise<{ id: string }> }) {
   const attemptId = parseId((await params).id);
-  const db = getDb();
-  const attempt = attemptId === null ? null : getAttempt(db, attemptId);
+  const db = await getDb();
+  const attempt = attemptId === null ? null : await getAttempt(db, attemptId);
   if (!attempt || attemptId === null) notFound();
-  const exam = getExam(db, attempt.examId);
+  const exam = await getExam(db, attempt.examId);
   if (!exam) notFound();
 
   const answerByQuestion = new Map(attempt.answers.map((a) => [a.questionId, a]));
-  const items = getAttemptQuestions(db, attemptId).map((q, i) => {
+  const items = (await getAttemptQuestions(db, attemptId)).map((q, i) => {
     const row = answerByQuestion.get(q.id);
     const selected: Selected = row?.selected ?? null;
     const status: Status = selected === null ? 'unanswered' : row!.isCorrect ? 'correct' : 'wrong';
