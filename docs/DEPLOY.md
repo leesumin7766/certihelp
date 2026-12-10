@@ -63,6 +63,7 @@ $bytes = New-Object byte[] 32
 | `TURSO_AUTH_TOKEN` | 1단계의 토큰 |
 | `BETTER_AUTH_SECRET` | 2단계의 키 |
 | `BETTER_AUTH_URL` | (선택) 배포 주소. 예: `https://certihelp.example.com`. 끝에 `/`를 붙이지 않습니다. |
+| `ADMIN_EMAILS` | (선택) 관리자로 가입시킬 이메일을 쉼표로 구분해 적습니다. 예: `me@example.com`. 가입할 때만 적용되며, 이미 가입한 계정은 웹의 `/admin` 페이지에서 바꿉니다. |
 
 `BETTER_AUTH_URL`을 비워 두면 Vercel의 운영 도메인(예: `https://certihelp.vercel.app`)을 자동으로 씁니다. 그래서 첫 배포에는 넣지 않아도 됩니다. **커스텀 도메인**을 연결했거나 주소를 고정하고 싶을 때만 넣고, **Deployments → Redeploy**로 다시 배포하세요.
 

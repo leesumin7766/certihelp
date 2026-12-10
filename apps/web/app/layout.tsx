@@ -28,6 +28,11 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
               <Link href="/" className="text-sm text-slate-600 hover:text-slate-900">
                 시험 목록
               </Link>
+              {user?.role === 'admin' && (
+                <Link href="/admin" className="text-sm text-slate-600 hover:text-slate-900">
+                  관리자
+                </Link>
+              )}
               <Link href="/settings" className="text-sm text-slate-600 hover:text-slate-900">
                 설정
               </Link>

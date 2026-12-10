@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { type FormEvent, useState } from 'react';
 import { authClient } from '@/lib/auth-client';
 
@@ -17,7 +17,6 @@ const MESSAGES: Record<string, string> = {
 const FALLBACK = '요청을 처리하지 못했습니다. 다시 시도하세요.';
 
 export function AuthForm({ mode, next }: { mode: Mode; next: string }) {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -45,8 +44,9 @@ export function AuthForm({ mode, next }: { mode: Mode; next: string }) {
       window.location.href = data.url;
       return;
     }
-    router.replace(next);
-    router.refresh();
+    // A full navigation, not router.replace(): the App Router may reuse RSC payloads prefetched while signed out
+    // (the nav links prefetch "/", which redirects to /sign-in), so a client-side move would stay on this page.
+    window.location.assign(next);
   }
 
   // Keep the whole query: it may carry the signed OAuth request, and the other page needs it to resume the flow.

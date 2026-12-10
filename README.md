@@ -161,6 +161,7 @@ claude mcp add certihelp -- node apps/mcp/dist/index.js
 | `/sign-in`, `/sign-up` | 이메일·비밀번호 로그인과 회원가입. 모든 화면과 API는 로그인이 필요하며, 시험·응시·문제·요약본은 소유자만 볼 수 있음 |
 | `/consent` | 원격 MCP 연결 허용 화면 (OAuth 동의). 로그인된 사용자만 열림 |
 | `/settings` | (선택) BYOK API 키 설정 — 키는 브라우저 localStorage에만 저장, 서버 DB에는 저장하지 않음 |
+| `/admin` | 관리자 전용 (그 외 사용자는 404). 사용자 수·시험 수·문제 수·응시 수 요약과 사용자 목록: 역할 변경(user↔admin), 삭제. 시험 내용은 보이지 않음(개수만) |
 
 ## 개발 순서 (로드맵)
 
@@ -173,7 +174,8 @@ claude mcp add certihelp -- node apps/mcp/dist/index.js
 | **4. BYOK API** | 설정 화면, 사용자 키로 문제 생성 (Anthropic API) | TC-BYOK 통과 (키 없을 때 안내, 응답 검증) |
 | 5b. 사용자 계정 | Better Auth 이메일 로그인, 사용자별 데이터 분리, 로컬 MCP는 계정 지정 | TC-AUTH-01~03, TC-MCP-09 |
 | 5c. 원격 MCP | Streamable HTTP + OAuth(`@better-auth/oauth-provider`), claude.ai·ChatGPT 커넥터 연결 | TC-REMOTE-01~04 |
-| 6. 의미 검색 | 임베딩 기반 RAG (현재는 FTS5 키워드 검색) | 이후 진행 |
+| 6. 권한(admin/user) | Better Auth admin 플러그인. 관리자는 `/admin`에서 사용자 관리. 자기 권한·자기 계정 삭제 불가, 마지막 관리자 보호 | TC-AUTH-04~05, TC-ADMIN-01~03, TC-CORE-12 |
+| 7. 의미 검색 | 임베딩 기반 RAG (현재는 FTS5 키워드 검색) | 이후 진행 |
 
 ## 구현 플로우
 
@@ -210,6 +212,7 @@ claude mcp add certihelp -- node apps/mcp/dist/index.js
 - **TC-CORE-08** 과목별 통계(문제 수, 푼 수, 정답률) 정확
 - **TC-CORE-09** 오답 목록: 최근 답이 오답인 문제만 포함, 이후 맞히면 제외
 - **TC-CORE-10** 요약본 저장·조회·목록
+- **TC-CORE-12** 역할 조회, 사용자별 개수 목록, 사용자 삭제 시 모든 테이블에서 그 사용자의 행이 0개(FTS 색인 포함), 다른 사용자 데이터는 그대로
 
 ### TC-MCP (apps/mcp)
 - **TC-MCP-01** 서버가 도구 9개와 프롬프트 2개를 노출
@@ -245,6 +248,13 @@ claude mcp add certihelp -- node apps/mcp/dist/index.js
 - **TC-AUTH-01** 로그인하지 않으면 `/`는 `/sign-in`으로 이동, 회원가입 후 `/`에 도착, 로그아웃 후 보호 페이지는 다시 로그인 화면으로 이동
 - **TC-AUTH-02** 사용자 B는 사용자 A의 시험 목록에 보이지 않고, A의 시험·응시 페이지는 404, API 쓰기·읽기도 404
 - **TC-AUTH-03** 세션 없이 API를 호출하면 401 JSON(한국어 메시지)
+- **TC-AUTH-04** 로그인하지 않은 방문자가 회원가입 링크로 가입하면 `/`에 도착하고 상단에 이름과 로그아웃이 보임
+- **TC-AUTH-05** 로그인 화면에서 로그인하면 `/`에 도착하고 상단에 이름과 로그아웃이 보임 (로그인 직후 이전 화면에 머무르던 문제 회귀 방지)
+
+### TC-ADMIN (apps/web, Playwright)
+- **TC-ADMIN-01** 관리자는 상단 "관리자" 메뉴로 `/admin`에 들어가 요약과 사용자 표를 봄. 일반 사용자는 `/admin`이 404이고 관리자 API는 403
+- **TC-ADMIN-02** 관리자가 새 사용자를 관리자로 올렸다가 되돌림. 자기 자신의 역할은 버튼이 비활성화되고 API도 400
+- **TC-ADMIN-03** 시험·문제·응시가 있는 사용자를 관리자가 삭제하면 목록에서 사라지고, 그 사용자의 세션은 로그인 화면으로 보내지며 API는 401
 
 ### TC-PDF
 - **TC-PDF-01** 요약본 페이지가 마크다운(제목, 목록, 표)을 렌더링
@@ -278,9 +288,12 @@ npm run dev        # 웹: http://localhost:3000
 | `TURSO_DATABASE_URL` | 원격 Turso DB 주소 (`libsql://...`). 설정하면 로컬 파일 대신 사용 |
 | `TURSO_AUTH_TOKEN` | Turso 인증 토큰 (원격 DB일 때 필요) |
 | `BETTER_AUTH_SECRET` | 로그인 세션 서명 키. 배포(Vercel)에서는 필수, 개발 환경에서는 없으면 고정 개발용 키를 씁니다 (경고 출력) |
+| `ADMIN_EMAILS` | (선택) 쉼표로 구분한 이메일 목록. 가입할 때 이 이메일이면 관리자 권한을 받음. 이미 있는 계정의 권한은 바꾸지 않으며, 이후 권한 변경은 `/admin`에서 함 |
 | `BETTER_AUTH_URL` | 웹 앱의 주소. 기본 `http://localhost:3000`. 원격 MCP의 발급자·토큰 대상 주소가 되므로 배포에서 비워 두면 Vercel 운영 도메인(`VERCEL_PROJECT_PRODUCTION_URL`)을 씀. 커스텀 도메인이면 직접 설정 |
 
 우선순위: `CERTIHELP_DB_URL` → `TURSO_DATABASE_URL` → `CERTIHELP_DB`(이전 버전의 파일 경로, 그대로 동작) → 기본 파일.
+
+운영 DB(Turso)의 테스트 관리자 계정은 `admin@certihelp.test`입니다. 마이그레이션 v6에서 한 번만 관리자로 지정되며(이후에는 `/admin`에서 관리), 비밀번호는 이 문서에 적지 않습니다. E2E 실행 시에는 `playwright.config.ts`가 `ADMIN_EMAILS`를 E2E 관리자 계정으로 자동 지정하므로 따로 설정할 필요가 없습니다.
 
 테스트:
 
@@ -296,7 +309,7 @@ MCP 서버는 DB의 계정 하나를 대신합니다. 계정이 여러 개면 `C
 
 | 단계 | 상태 | 검증 |
 |---|---|---|
-| 0. 기반 (core) | ✅ 완료 | TC-CORE-01~11 (Vitest 75개) |
+| 0. 기반 (core) | ✅ 완료 | TC-CORE-01~12 (Vitest) |
 | 1. MCP 서버 | ✅ 완료 | TC-MCP-01~09 (Vitest 26개) + 빌드된 서버로 실제 흐름 확인 |
 | 2. 웹 풀이 | ✅ 완료 | TC-WEB-01~11 (Playwright) |
 | 3. 요약본 PDF | ✅ 완료 | TC-PDF-01~02 |
@@ -304,7 +317,8 @@ MCP 서버는 DB의 계정 하나를 대신합니다. 계정이 여러 개면 `C
 | 5b. 사용자 계정 | ✅ 완료 | TC-AUTH-01~03, TC-MCP-09 |
 | 5c. 원격 MCP | ✅ 완료 (엔드포인트·OAuth 흐름 자동 검증) | TC-REMOTE-01~04 (Playwright). 실제 claude.ai·ChatGPT 연결은 배포 후 직접 확인 필요 |
 | 5d. 배포 준비 | ✅ 완료 (배포 확인 대기) | TC-DEPLOY-01 (`scripts/check-deploy.mjs`). 빌드가 DB에 접근하지 않음. 실제 Vercel 배포와 커넥터 연결은 [`docs/DEPLOY.md`](docs/DEPLOY.md)대로 진행 후 확인 |
-| 6. 의미 검색 | 예정 | |
+| 6. 권한(admin/user) | ✅ 완료 | TC-AUTH-04~05, TC-ADMIN-01~03, TC-CORE-12 (Playwright, Vitest) |
+| 7. 의미 검색 | 예정 | |
 
 ### 알려진 한계 (개선 예정)
 - PDF 한글 글꼴은 사용자 PC에 설치된 글꼴(맑은 고딕 등)을 사용

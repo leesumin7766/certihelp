@@ -1,6 +1,13 @@
 import { defineConfig, devices } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
-import { E2E_BASE_URL, E2E_DB_URL, E2E_STORAGE_STATE, MOCK_ANTHROPIC_PORT, MOCK_ANTHROPIC_URL } from './e2e/paths';
+import {
+  E2E_ADMIN,
+  E2E_BASE_URL,
+  E2E_DB_URL,
+  E2E_STORAGE_STATE,
+  MOCK_ANTHROPIC_PORT,
+  MOCK_ANTHROPIC_URL,
+} from './e2e/paths';
 
 const appDir = fileURLToPath(new URL('.', import.meta.url));
 
@@ -38,6 +45,8 @@ export default defineConfig({
         CERTIHELP_DB_URL: E2E_DB_URL,
         ANTHROPIC_BASE_URL: MOCK_ANTHROPIC_URL,
         BETTER_AUTH_URL: E2E_BASE_URL,
+        // The E2E admin signs up as an admin (ADMIN_EMAILS); the E2E user signs up as a plain user.
+        ADMIN_EMAILS: E2E_ADMIN.email,
         BETTER_AUTH_SECRET: 'certihelp-e2e-secret-used-only-by-playwright-runs',
       },
       reuseExistingServer: false,

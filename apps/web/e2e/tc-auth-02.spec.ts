@@ -12,7 +12,11 @@ test.describe('TC-AUTH-02', () => {
     const attemptA = (await startRes.json()).attemptId as number;
 
     // Playwright applies the project storageState to new contexts too: B must start signed out.
-    const contextB = await browser.newContext({ baseURL: E2E_BASE_URL, storageState: { cookies: [], origins: [] } });
+    const contextB = await browser.newContext({
+      baseURL: E2E_BASE_URL,
+      storageState: { cookies: [], origins: [] },
+      extraHTTPHeaders: { 'x-forwarded-for': '10.0.2.2' },
+    });
     try {
       const pageB = await contextB.newPage();
       await pageB.goto('/sign-up');

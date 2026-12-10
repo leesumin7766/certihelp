@@ -3,7 +3,7 @@ import { E2E_BASE_URL } from './paths';
 import { uniq } from './helpers';
 
 // Starts signed out: every page must send the visitor to the sign-in page.
-test.use({ storageState: { cookies: [], origins: [] } });
+test.use({ storageState: { cookies: [], origins: [] }, extraHTTPHeaders: { 'x-forwarded-for': '10.0.2.1' } });
 
 test.describe('TC-AUTH-01', () => {
   test('signed-out visitors are sent to /sign-in, sign-up lands on /, and sign-out protects pages again', async ({

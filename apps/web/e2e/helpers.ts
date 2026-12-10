@@ -90,3 +90,22 @@ export async function lastMockRequest(request: APIRequestContext): Promise<MockR
   expect(res.ok()).toBeTruthy();
   return (await res.json()) as MockRecordedRequest | null;
 }
+
+/**
+ * Creates an account through the real sign-up API. Sign-up is limited to 3 requests per 10 s per client IP (see the
+ * `x-forwarded-for` header the specs send). A 429 waits for the window and tries again.
+ */
+export async function signUpViaApi(
+  request: APIRequestContext,
+  user: { name: string; email: string; password: string },
+): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    const res = await request.post('/api/auth/sign-up/email', { data: user });
+    if (res.status() !== 429 || attempt >= 4) {
+      expect(res.ok(), await res.text()).toBeTruthy();
+      return;
+    }
+    const retryAfter = Number(res.headers()['x-retry-after'] ?? 10);
+    await new Promise((resolve) => setTimeout(resolve, (retryAfter + 0.5) * 1000));
+  }
+}
