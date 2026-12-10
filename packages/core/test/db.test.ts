@@ -11,6 +11,8 @@ const TABLES = [
   'exams', 'materials', 'material_chunks', 'materials_fts', 'questions',
   'attempts', 'attempt_questions', 'attempt_answers', 'summaries',
   'user', 'session', 'account', 'verification',
+  // v5: remote MCP OAuth (Better Auth jwt + oauth-provider)
+  'jwks', 'oauthClient', 'oauthResource', 'oauthClientResource', 'oauthAccessToken', 'oauthRefreshToken', 'oauthConsent',
 ];
 
 async function appliedVersions(db: { execute: (sql: string) => Promise<{ rows: Record<string, unknown>[] }> }) {
@@ -24,11 +26,11 @@ describe('db', () => {
       String(r.name),
     );
     for (const t of TABLES) expect(names).toContain(t);
-    expect(await appliedVersions(db)).toEqual([1, 2, 3, 4]);
+    expect(await appliedVersions(db)).toEqual([1, 2, 3, 4, 5]);
 
     await migrate(db);
     await migrate(db);
-    expect(await appliedVersions(db)).toEqual([1, 2, 3, 4]);
+    expect(await appliedVersions(db)).toEqual([1, 2, 3, 4, 5]);
     db.close();
   });
 
@@ -112,12 +114,12 @@ describe('db', () => {
       const col = (await db.execute('PRAGMA table_info(attempts)')).rows.find((c) => c.name === 'abandoned');
       expect(col).toBeDefined();
       expect(String(col!.dflt_value)).toBe('0');
-      expect(await appliedVersions(db)).toEqual([1, 2, 3, 4]);
+      expect(await appliedVersions(db)).toEqual([1, 2, 3, 4, 5]);
       const listed = await listAttempts(db, uid, examId);
       expect(listed.map((a) => a.id)).toEqual([attemptId]);
       expect(listed[0].abandoned).toBe(false);
       await migrate(db); // re-running on the upgraded file is a no-op
-      expect(await appliedVersions(db)).toEqual([1, 2, 3, 4]);
+      expect(await appliedVersions(db)).toEqual([1, 2, 3, 4, 5]);
       db.close();
     });
 
@@ -125,7 +127,7 @@ describe('db', () => {
       // v2 is not safe to re-run blindly (ALTER TABLE ADD COLUMN would fail), so the bootstrap must skip it.
       const { url, examId, attemptId, uid } = await makeLegacyFile(2);
       const db = await openDb({ url });
-      expect(await appliedVersions(db)).toEqual([1, 2, 3, 4]);
+      expect(await appliedVersions(db)).toEqual([1, 2, 3, 4, 5]);
       expect((await listAttempts(db, uid, examId)).map((a) => a.id)).toEqual([attemptId]);
       db.close();
     });

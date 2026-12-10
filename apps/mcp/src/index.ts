@@ -1,4 +1,4 @@
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import { openDb, resolveDbUrl } from '@certihelp/core';
 import { createServer } from './server';
 import { resolveUser, UserResolutionError } from './user';

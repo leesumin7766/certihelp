@@ -1,5 +1,5 @@
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { Client } from '@modelcontextprotocol/client';
+import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { expect, test } from '@playwright/test';
 import { E2E_DB_URL, E2E_USER, MCP_ENTRY } from './paths';
 import { createExam, lastMockRequest, mcq, saveApiKeyViaSettings, setMockReply } from './helpers';

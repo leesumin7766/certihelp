@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { type FormEvent, useState } from 'react';
 import { authClient } from '@/lib/auth-client';
 
@@ -18,6 +18,7 @@ const FALLBACK = '요청을 처리하지 못했습니다. 다시 시도하세요
 
 export function AuthForm({ mode, next }: { mode: Mode; next: string }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const isSignUp = mode === 'sign-up';
@@ -37,11 +38,20 @@ export function AuthForm({ mode, next }: { mode: Mode; next: string }) {
       setError(MESSAGES[result.error.code ?? ''] ?? result.error.message ?? FALLBACK);
       return;
     }
+    // Inside an OAuth flow (remote MCP connector) the server answers with the next step: the consent page or the
+    // client's redirect_uri. Follow it; otherwise continue to the requested page.
+    const data = result.data as { redirect?: boolean; url?: string } | null;
+    if (data?.redirect && data.url) {
+      window.location.href = data.url;
+      return;
+    }
     router.replace(next);
     router.refresh();
   }
 
-  const nextQuery = next === '/' ? '' : `?next=${encodeURIComponent(next)}`;
+  // Keep the whole query: it may carry the signed OAuth request, and the other page needs it to resume the flow.
+  const query = searchParams.toString();
+  const nextQuery = query ? `?${query}` : '';
 
   return (
     <div className="mx-auto max-w-sm space-y-6">

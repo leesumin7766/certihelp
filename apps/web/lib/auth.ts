@@ -1,14 +1,37 @@
 import 'server-only';
 import { betterAuth } from 'better-auth';
+import { jwt } from 'better-auth/plugins';
+import { oauthProvider } from '@better-auth/oauth-provider';
 import { createClient, type Client } from '@libsql/client';
 import { claimOrphanExams, listUsers } from '@certihelp/core';
 import { getDb, getDbConfig } from './db';
 import { LibsqlDialect } from './libsql-dialect';
 
 /**
- * The single Better Auth instance of the web app. Phase 5c (remote MCP OAuth) adds the oauth-provider plugin here.
- * Tables live in the same libSQL database and are created by core migration v3 (never by runtime auto-migrate).
+ * The single Better Auth instance of the web app. It is also the OAuth 2.1 authorization server of the remote MCP
+ * endpoint (`/api/mcp`): claude.ai and ChatGPT register as clients, the user signs in here and consents.
+ * Tables live in the same libSQL database and are created by core migrations v3 and v5 (never by runtime auto-migrate).
  */
+
+/**
+ * Public origin of the web app, without a trailing slash. It is the issuer and the MCP resource base, so a deployment
+ * must not fall back to localhost: on Vercel BETTER_AUTH_URL is required.
+ */
+export function publicOrigin(): string {
+  const configured = process.env.BETTER_AUTH_URL?.trim();
+  if (!configured && process.env.VERCEL === '1') {
+    throw new Error('BETTER_AUTH_URL is not set. Set it to the deployed address, for example https://certihelp.example.com.');
+  }
+  return (configured || 'http://localhost:3000').replace(/\/+$/, '');
+}
+
+/** The protected resource: the remote MCP endpoint. Access tokens carry it as `aud` (RFC 8707 `resource`). */
+export function mcpResourceUrl(): string {
+  return `${publicOrigin()}/api/mcp`;
+}
+
+/** The MCP endpoint's scopes. The OIDC scope `openid` belongs to the authorization server only. */
+export const MCP_SCOPES = ['openid', 'profile', 'email', 'offline_access'] as const;
 
 // Used only in development and test. Production (NODE_ENV=production on Vercel) must set BETTER_AUTH_SECRET.
 const DEV_SECRET = 'certihelp-development-secret-not-for-production-use';
@@ -39,7 +62,7 @@ async function openAuthClient(): Promise<Client> {
 
 function createAuth() {
   return betterAuth({
-    baseURL: process.env.BETTER_AUTH_URL?.trim() || 'http://localhost:3000',
+    baseURL: publicOrigin(),
     secret: resolveSecret(),
     database: { dialect: new LibsqlDialect(openAuthClient), type: 'sqlite' },
     emailAndPassword: {
@@ -47,6 +70,23 @@ function createAuth() {
       minPasswordLength: 8,
       requireEmailVerification: false,
     },
+    plugins: [
+      jwt(),
+      oauthProvider({
+        loginPage: '/sign-in',
+        consentPage: '/consent',
+        scopes: [...MCP_SCOPES],
+        // claude.ai and ChatGPT register themselves (RFC 7591) without a session. Public clients only: PKCE is
+        // required for them, and no client secret is issued.
+        allowDynamicClientRegistration: true,
+        allowUnauthenticatedClientRegistration: true,
+        // Registrations that omit application_type: loopback http redirects (native clients) are allowed.
+        clientRegistrationDefaultApplicationType: 'infer',
+        grantTypes: ['authorization_code', 'refresh_token'],
+        resources: [mcpResourceUrl()],
+        clientRegistrationDefaultResources: [mcpResourceUrl()],
+      }),
+    ],
     databaseHooks: {
       user: {
         create: {

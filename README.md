@@ -16,7 +16,7 @@
 
 ```
 [사용자의 Claude Desktop / Claude Code / ChatGPT ...]
-        │  MCP (stdio, 이후 Streamable HTTP)
+        │  MCP (stdio, 또는 원격 Streamable HTTP + OAuth)
         ▼
  apps/mcp  ── MCP 서버: 자료 저장·검색, 문제 저장, 오답 조회, 요약본 저장
         │
@@ -46,7 +46,8 @@ certihelp/
 │       └── test/*.test.ts
 ├── apps/
 │   ├── mcp/                  # @certihelp/mcp  (MCP 서버, stdio)
-│   │   ├── src/server.ts     # 도구·프롬프트 등록
+│   │   ├── src/register.ts   # 도구·프롬프트 등록 (registerCertihelp, 웹 /api/mcp와 공용)
+│   │   ├── src/server.ts     # stdio·테스트용 서버 (고정 계정)
 │   │   ├── src/index.ts      # stdio 진입점
 │   │   └── test/*.test.ts
 │   └── web/                  # @certihelp/web  (Next.js App Router)
@@ -102,6 +103,23 @@ certihelp/
 **프롬프트**: `generate_questions`(시험·과목·개수를 받아 자료 검색 → 문제 생성 → `save_questions` 호출까지 안내),
 `make_summary`(자료를 요약해 `save_summary`로 저장).
 
+### 원격 MCP 연결 (claude.ai / ChatGPT)
+
+웹 앱이 `/api/mcp`에서 Streamable HTTP MCP 서버를 열고, 같은 앱이 OAuth 2.1 인증 서버(`@better-auth/oauth-provider`)입니다.
+연결한 AI는 로그인한 계정의 데이터만 읽고 쓸 수 있습니다. 같은 도구 9개와 프롬프트 2개를 씁니다.
+
+| 항목 | 값 |
+|---|---|
+| MCP 주소 | `https://<배포주소>/api/mcp` |
+| 발급자 (issuer) | `https://<배포주소>/api/auth` |
+| 메타데이터 | `/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`, `/.well-known/openid-configuration` |
+| 인증 | OAuth 2.1 (PKCE 필수, 동적 클라이언트 등록). 로그인 후 "허용" 화면에서 승인 |
+
+- **claude.ai**: 설정 → 커넥터 → 커스텀 커넥터 추가 → MCP 주소 입력 → 로그인 → 연결 허용
+- **ChatGPT**: 설정 → 앱/커넥터 → 개발자 모드 → 같은 MCP 주소로 커넥터 추가 → 로그인 → 허용
+- **로컬 점검**: `npx @modelcontextprotocol/inspector`를 실행하고 전송 방식 `Streamable HTTP`, 주소 `http://localhost:3000/api/mcp`를 입력한 뒤 인증 흐름을 따릅니다.
+- **배포(Vercel) 환경 변수**: `BETTER_AUTH_URL`(배포 주소, 발급자와 토큰 대상 주소의 기준), `BETTER_AUTH_SECRET`(필수), `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`.
+
 ### Claude Desktop / Claude Code 연결 (로컬)
 
 ```bash
@@ -140,6 +158,7 @@ claude mcp add certihelp -- node apps/mcp/dist/index.js
 | `/exams/[id]/wrong` | 오답노트: 틀린 문제만 다시 풀기 |
 | `/exams/[id]/summaries` | 요약본 목록·보기, PDF 다운로드 (브라우저 인쇄 기반) |
 | `/sign-in`, `/sign-up` | 이메일·비밀번호 로그인과 회원가입. 모든 화면과 API는 로그인이 필요하며, 시험·응시·문제·요약본은 소유자만 볼 수 있음 |
+| `/consent` | 원격 MCP 연결 허용 화면 (OAuth 동의). 로그인된 사용자만 열림 |
 | `/settings` | (선택) BYOK API 키 설정 — 키는 브라우저 localStorage에만 저장, 서버 DB에는 저장하지 않음 |
 
 ## 개발 순서 (로드맵)
@@ -152,7 +171,7 @@ claude mcp add certihelp -- node apps/mcp/dist/index.js
 | **3. 요약본 PDF** | 요약본 보기, 인쇄용 CSS, PDF 다운로드 | TC-PDF 통과 |
 | **4. BYOK API** | 설정 화면, 사용자 키로 문제 생성 (Anthropic API) | TC-BYOK 통과 (키 없을 때 안내, 응답 검증) |
 | 5b. 사용자 계정 | Better Auth 이메일 로그인, 사용자별 데이터 분리, 로컬 MCP는 계정 지정 | TC-AUTH-01~03, TC-MCP-09 |
-| 5c. 원격 MCP | Streamable HTTP + OAuth(`@better-auth/oauth-provider`), claude.ai·ChatGPT 커넥터 연결 | 이후 진행 |
+| 5c. 원격 MCP | Streamable HTTP + OAuth(`@better-auth/oauth-provider`), claude.ai·ChatGPT 커넥터 연결 | TC-REMOTE-01~04 |
 | 6. 의미 검색 | 임베딩 기반 RAG (현재는 FTS5 키워드 검색) | 이후 진행 |
 
 ## 구현 플로우
@@ -215,6 +234,12 @@ claude mcp add certihelp -- node apps/mcp/dist/index.js
 - **TC-WEB-10** 연습 중 나간 응시는 대시보드에 "이어서 풀기"로 표시, "새로 시작"하면 이전 응시가 최근 목록에서 사라짐
 - **TC-WEB-11** JSON 가져오기 거절 사유가 필드명과 함께 한국어로 표시됨 (예: `answer: 정답 번호 7이 보기 범위(0-3)를 벗어났습니다`)
 
+### TC-REMOTE (apps/web, Playwright)
+- **TC-REMOTE-01** 토큰 없이 `/api/mcp` 호출 → 401과 `resource_metadata` 헤더. 보호 리소스·인증 서버 메타데이터(PKCE S256, 등록·토큰 엔드포인트) 제공
+- **TC-REMOTE-02** 로그인하지 않은 브라우저에서 클라이언트 등록 → 로그인 → 연결 허용 → 토큰 교환 → MCP 도구 9개, `list_exams`에는 본인 시험만 표시
+- **TC-REMOTE-03** 원격 MCP의 `create_exam`·`save_questions` 결과가 웹 대시보드에 표시
+- **TC-REMOTE-04** 임의 토큰·서명이 바뀐 토큰·ID 토큰(대상이 MCP 주소가 아님)은 401. 연결 거부 시 `error=access_denied`와 같은 state로 돌아옴
+
 ### TC-AUTH (apps/web, Playwright)
 - **TC-AUTH-01** 로그인하지 않으면 `/`는 `/sign-in`으로 이동, 회원가입 후 `/`에 도착, 로그아웃 후 보호 페이지는 다시 로그인 화면으로 이동
 - **TC-AUTH-02** 사용자 B는 사용자 A의 시험 목록에 보이지 않고, A의 시험·응시 페이지는 404, API 쓰기·읽기도 404
@@ -249,7 +274,7 @@ npm run dev        # 웹: http://localhost:3000
 | `TURSO_DATABASE_URL` | 원격 Turso DB 주소 (`libsql://...`). 설정하면 로컬 파일 대신 사용 |
 | `TURSO_AUTH_TOKEN` | Turso 인증 토큰 (원격 DB일 때 필요) |
 | `BETTER_AUTH_SECRET` | 로그인 세션 서명 키. 배포(Vercel)에서는 필수, 개발 환경에서는 없으면 고정 개발용 키를 씁니다 (경고 출력) |
-| `BETTER_AUTH_URL` | 웹 앱의 주소. 기본 `http://localhost:3000` |
+| `BETTER_AUTH_URL` | 웹 앱의 주소. 기본 `http://localhost:3000`. 원격 MCP의 발급자·토큰 대상 주소가 되므로 배포에서는 실제 배포 주소로 설정 |
 
 우선순위: `CERTIHELP_DB_URL` → `TURSO_DATABASE_URL` → `CERTIHELP_DB`(이전 버전의 파일 경로, 그대로 동작) → 기본 파일.
 
@@ -273,7 +298,7 @@ MCP 서버는 DB의 계정 하나를 대신합니다. 계정이 여러 개면 `C
 | 3. 요약본 PDF | ✅ 완료 | TC-PDF-01~02 |
 | 4. BYOK API | ✅ 완료 | TC-BYOK-01~04 (모의 Anthropic 서버) |
 | 5b. 사용자 계정 | ✅ 완료 | TC-AUTH-01~03, TC-MCP-09 |
-| 5c. 원격 MCP | 예정 | Claude Desktop 실제 연결 확인 포함 |
+| 5c. 원격 MCP | ✅ 완료 (엔드포인트·OAuth 흐름 자동 검증) | TC-REMOTE-01~04 (Playwright). 실제 claude.ai·ChatGPT 연결은 배포 후 직접 확인 필요 |
 | 6. 의미 검색 | 예정 | |
 
 ### 알려진 한계 (개선 예정)
