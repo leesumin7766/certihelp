@@ -58,7 +58,8 @@ certihelp/
 
 | 테이블 | 주요 컬럼 |
 |---|---|
-| `exams` | id, name(예: 정보처리기사 필기), description, subjects(JSON 배열), time_limit_min, pass_score |
+| `exams` | id, user_id(소유자), name(예: 정보처리기사 필기), description, subjects(JSON 배열), time_limit_min, pass_score |
+| `user`, `session`, `account`, `verification` | Better Auth 계정·세션 테이블 (마이그레이션 v3). 다른 테이블은 exam_id를 통해 소유자가 정해짐 |
 | `materials` | id, exam_id, title, content(텍스트), created_at — 검색용 FTS5 테이블 `materials_fts`(청크 단위) |
 | `questions` | id, exam_id, subject, type, question, choices(JSON), answer, explanation, difficulty, source_ref, created_by(mcp/api/import), created_at |
 | `attempts` | id, exam_id, mode(practice/mock), started_at, finished_at, score, total |
@@ -138,6 +139,7 @@ claude mcp add certihelp -- node apps/mcp/dist/index.js
 | `/attempts/[id]` | 채점 결과: 점수, 합격 여부, 문항별 정오와 해설 |
 | `/exams/[id]/wrong` | 오답노트: 틀린 문제만 다시 풀기 |
 | `/exams/[id]/summaries` | 요약본 목록·보기, PDF 다운로드 (브라우저 인쇄 기반) |
+| `/sign-in`, `/sign-up` | 이메일·비밀번호 로그인과 회원가입. 모든 화면과 API는 로그인이 필요하며, 시험·응시·문제·요약본은 소유자만 볼 수 있음 |
 | `/settings` | (선택) BYOK API 키 설정 — 키는 브라우저 localStorage에만 저장, 서버 DB에는 저장하지 않음 |
 
 ## 개발 순서 (로드맵)
@@ -149,7 +151,8 @@ claude mcp add certihelp -- node apps/mcp/dist/index.js
 | **2. 웹 풀이** | 시험 목록·대시보드, 문제 가져오기, 연습/모의고사, 채점, 오답노트, 통계 | TC-WEB 전부 통과 |
 | **3. 요약본 PDF** | 요약본 보기, 인쇄용 CSS, PDF 다운로드 | TC-PDF 통과 |
 | **4. BYOK API** | 설정 화면, 사용자 키로 문제 생성 (Anthropic API) | TC-BYOK 통과 (키 없을 때 안내, 응답 검증) |
-| 5. 원격 MCP | Streamable HTTP + OAuth, claude.ai·ChatGPT 커넥터 연결 | 이후 진행 |
+| 5b. 사용자 계정 | Better Auth 이메일 로그인, 사용자별 데이터 분리, 로컬 MCP는 계정 지정 | TC-AUTH-01~03, TC-MCP-09 |
+| 5c. 원격 MCP | Streamable HTTP + OAuth(`@better-auth/oauth-provider`), claude.ai·ChatGPT 커넥터 연결 | 이후 진행 |
 | 6. 의미 검색 | 임베딩 기반 RAG (현재는 FTS5 키워드 검색) | 이후 진행 |
 
 ## 구현 플로우
@@ -197,6 +200,7 @@ claude mcp add certihelp -- node apps/mcp/dist/index.js
 - **TC-MCP-06** `get_stats`, `get_wrong_answers`가 core 데이터와 일치
 - **TC-MCP-07** `save_summary` 후 core에서 조회 가능
 - **TC-MCP-08** 빌드된 `dist/index.js`를 stdio로 실행해 실제 클라이언트로 `list_exams` 호출 성공
+- **TC-MCP-09** 사용자 두 명이 같은 DB를 쓸 때, 사용자 B의 서버는 A의 시험을 목록에서 볼 수 없고 저장도 "찾을 수 없음"(`isError`)으로 거절됨
 
 ### TC-WEB (apps/web, Playwright)
 - **TC-WEB-01** 메인에서 시험 등록 → 목록에 표시
@@ -210,6 +214,11 @@ claude mcp add certihelp -- node apps/mcp/dist/index.js
 - **TC-WEB-09** 모의고사 새로고침 후 "이어서 풀기": 푼 답이 남고, 타이머는 원래 시작 시각 기준으로 흐르며, 남은 답으로 채점
 - **TC-WEB-10** 연습 중 나간 응시는 대시보드에 "이어서 풀기"로 표시, "새로 시작"하면 이전 응시가 최근 목록에서 사라짐
 - **TC-WEB-11** JSON 가져오기 거절 사유가 필드명과 함께 한국어로 표시됨 (예: `answer: 정답 번호 7이 보기 범위(0-3)를 벗어났습니다`)
+
+### TC-AUTH (apps/web, Playwright)
+- **TC-AUTH-01** 로그인하지 않으면 `/`는 `/sign-in`으로 이동, 회원가입 후 `/`에 도착, 로그아웃 후 보호 페이지는 다시 로그인 화면으로 이동
+- **TC-AUTH-02** 사용자 B는 사용자 A의 시험 목록에 보이지 않고, A의 시험·응시 페이지는 404, API 쓰기·읽기도 404
+- **TC-AUTH-03** 세션 없이 API를 호출하면 401 JSON(한국어 메시지)
 
 ### TC-PDF
 - **TC-PDF-01** 요약본 페이지가 마크다운(제목, 목록, 표)을 렌더링
@@ -230,13 +239,17 @@ npm run build      # MCP 서버 dist 생성 + 웹 빌드
 npm run dev        # 웹: http://localhost:3000
 ```
 
-DB 환경 변수 (모두 선택):
+처음 실행 시 웹에서 회원가입을 하세요. 기존 데이터(계정 도입 전에 만든 시험)는 **첫 번째 가입자에게 귀속**되고, 그 뒤 가입하는 사용자는 빈 상태에서 시작합니다.
+
+환경 변수 (모두 선택):
 
 | 변수 | 설명 |
 |---|---|
 | `CERTIHELP_DB_URL` | 연결 주소. 기본은 로컬 파일 `file:<저장소>/data/certihelp.db`. 예: `file:C:/Users/admin/certihelp/data/certihelp.db` |
 | `TURSO_DATABASE_URL` | 원격 Turso DB 주소 (`libsql://...`). 설정하면 로컬 파일 대신 사용 |
 | `TURSO_AUTH_TOKEN` | Turso 인증 토큰 (원격 DB일 때 필요) |
+| `BETTER_AUTH_SECRET` | 로그인 세션 서명 키. 배포(Vercel)에서는 필수, 개발 환경에서는 없으면 고정 개발용 키를 씁니다 (경고 출력) |
+| `BETTER_AUTH_URL` | 웹 앱의 주소. 기본 `http://localhost:3000` |
 
 우선순위: `CERTIHELP_DB_URL` → `TURSO_DATABASE_URL` → `CERTIHELP_DB`(이전 버전의 파일 경로, 그대로 동작) → 기본 파일.
 
@@ -248,18 +261,19 @@ npm run typecheck
 npm run e2e        # 웹 E2E (Playwright, 처음 한 번: npx playwright install chromium)
 ```
 
-MCP 연결 방법은 [`apps/mcp/README.md`](apps/mcp/README.md)를 참고하세요.
+MCP 서버는 DB의 계정 하나를 대신합니다. 계정이 여러 개면 `CERTIHELP_USER_EMAIL`을 지정하세요. 연결 방법은 [`apps/mcp/README.md`](apps/mcp/README.md)를 참고하세요.
 
 ## 진행 현황
 
 | 단계 | 상태 | 검증 |
 |---|---|---|
-| 0. 기반 (core) | ✅ 완료 | TC-CORE-01~10 (Vitest 69개) |
-| 1. MCP 서버 | ✅ 완료 | TC-MCP-01~08 (Vitest 21개) + 빌드된 서버로 실제 흐름 확인 |
+| 0. 기반 (core) | ✅ 완료 | TC-CORE-01~11 (Vitest 75개) |
+| 1. MCP 서버 | ✅ 완료 | TC-MCP-01~09 (Vitest 26개) + 빌드된 서버로 실제 흐름 확인 |
 | 2. 웹 풀이 | ✅ 완료 | TC-WEB-01~11 (Playwright) |
 | 3. 요약본 PDF | ✅ 완료 | TC-PDF-01~02 |
 | 4. BYOK API | ✅ 완료 | TC-BYOK-01~04 (모의 Anthropic 서버) |
-| 5. 원격 MCP | 예정 | Claude Desktop 실제 연결 확인 포함 |
+| 5b. 사용자 계정 | ✅ 완료 | TC-AUTH-01~03, TC-MCP-09 |
+| 5c. 원격 MCP | 예정 | Claude Desktop 실제 연결 확인 포함 |
 | 6. 의미 검색 | 예정 | |
 
 ### 알려진 한계 (개선 예정)
@@ -267,5 +281,5 @@ MCP 연결 방법은 [`apps/mcp/README.md`](apps/mcp/README.md)를 참고하세�
 
 ## 주의 사항
 
-- 기출문제·유료 교재는 저작권이 있습니다. 업로드 자료는 사용자 본인만 쓰는 것을 전제로 하며, 공개 서비스로 전환할 때는 사용자별 데이터 분리가 필요합니다.
+- 기출문제·유료 교재는 저작권이 있습니다. 업로드 자료는 사용자 본인만 쓰는 것을 전제로 합니다. 사용자별 데이터는 core에서 소유권을 검사하지만, 공개 서비스로 전환하기 전에는 별도 보안 점검이 필요합니다.
 - BYOK API 키는 브라우저에만 저장되며, 문제 생성 요청 시에만 서버 라우트를 거쳐 AI 제공자에게 전달되고 저장되지 않습니다.

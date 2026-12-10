@@ -46,6 +46,11 @@ export function resolveDbUrl(opts: OpenDbOptions = {}): string {
   return normalizeUrl(opts.defaultFile ?? DEFAULT_DB_FILE);
 }
 
+/** Connection settings with the same resolution as openDb (URL and auth token). For other clients of the same DB. */
+export function getDbConfig(opts: OpenDbOptions = {}): { url: string; authToken?: string } {
+  return { url: resolveDbUrl(opts), authToken: opts.authToken ?? process.env.TURSO_AUTH_TOKEN };
+}
+
 /** Local file path behind a `file:` URL, or null for `:memory:` and remote URLs. */
 function localFilePath(url: string): string | null {
   if (url === ':memory:') return null;
@@ -161,6 +166,33 @@ const MIGRATIONS: Migration[] = [
       );
     }
   },
+  // v3: Better Auth tables (user, session, account, verification).
+  // This is the output of Better Auth's own schema compiler for the sqlite dialect with emailAndPassword enabled
+  // (getMigrations(options).compileMigrations()). Runtime auto-migration is never used.
+  `
+  create table "user" ("id" text not null primary key, "name" text not null, "email" text not null unique, "emailVerified" integer not null, "image" text, "createdAt" date not null, "updatedAt" date not null);
+
+  create table "session" ("id" text not null primary key, "expiresAt" date not null, "token" text not null unique, "createdAt" date not null, "updatedAt" date not null, "ipAddress" text, "userAgent" text, "userId" text not null references "user" ("id") on delete cascade);
+
+  create table "account" ("id" text not null primary key, "accountId" text not null, "providerId" text not null, "userId" text not null references "user" ("id") on delete cascade, "accessToken" text, "refreshToken" text, "idToken" text, "accessTokenExpiresAt" date, "refreshTokenExpiresAt" date, "scope" text, "password" text, "createdAt" date not null, "updatedAt" date not null);
+
+  create table "verification" ("id" text not null primary key, "identifier" text not null, "value" text not null, "expiresAt" date not null, "createdAt" date not null, "updatedAt" date not null);
+
+  create index "session_userId_idx" on "session" ("userId");
+
+  create index "account_userId_idx" on "account" ("userId");
+
+  create index "verification_identifier_idx" on "verification" ("identifier");
+  `,
+  // v4: every exam belongs to a user. Rows created before accounts existed keep user_id NULL until
+  // claimOrphanExams runs (first sign-up). The column check makes the step safe to re-run.
+  async (t) => {
+    const cols = (await t.execute('PRAGMA table_info(exams)')).rows;
+    if (!cols.some((c) => c.name === 'user_id')) {
+      await t.execute('ALTER TABLE exams ADD COLUMN user_id TEXT REFERENCES "user"(id) ON DELETE CASCADE');
+    }
+    await t.execute('CREATE INDEX IF NOT EXISTS idx_exams_user ON exams(user_id)');
+  },
 ];
 
 /**
@@ -191,7 +223,8 @@ export async function openDb(opts: OpenDbOptions = {}): Promise<Db> {
   const file = localFilePath(url);
   if (file) mkdirSync(dirname(resolve(file)), { recursive: true });
 
-  const db = createClient({ url, authToken, intMode: 'number' });
+  // `timeout` sets the busy timeout on every pooled native connection; the PRAGMA below only reaches one.
+  const db = createClient({ url, authToken, intMode: 'number', ...(file ? { timeout: 5000 } : {}) });
   try {
     await db.execute('PRAGMA foreign_keys = ON');
     if (file) {

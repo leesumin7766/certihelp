@@ -51,8 +51,14 @@ export function gradeAnswer(question: Question, selected: string | number | null
   return normalizeText(String(selected)) === normalizeText(String(question.answer));
 }
 
-export async function startAttempt(db: Db, examId: number, mode: AttemptMode, questionIds: number[]): Promise<Attempt> {
-  await assertExam(db, examId);
+export async function startAttempt(
+  db: Db,
+  userId: string,
+  examId: number,
+  mode: AttemptMode,
+  questionIds: number[],
+): Promise<Attempt> {
+  await assertExam(db, userId, examId);
   if (!(ATTEMPT_MODES as readonly string[]).includes(mode)) throw new Error(`invalid mode: ${mode}`);
   const ids = [...new Set(questionIds)];
   if (ids.length === 0) throw new Error('questionIds must not be empty');
@@ -83,13 +89,26 @@ export async function startAttempt(db: Db, examId: number, mode: AttemptMode, qu
   });
 }
 
-async function getAttemptRow(db: Conn, id: number): Promise<Attempt | null> {
-  const r = await get<AttemptRow>(db, 'SELECT * FROM attempts WHERE id = ?', id);
+/** The attempt, or null when it does not exist or its exam belongs to another user. */
+async function getAttemptRow(db: Conn, userId: string, id: number): Promise<Attempt | null> {
+  const r = await get<AttemptRow>(
+    db,
+    `SELECT a.* FROM attempts a JOIN exams e ON e.id = a.exam_id
+      WHERE a.id = ? AND e.user_id = ?`,
+    id,
+    userId,
+  );
   return r ? toAttempt(r) : null;
 }
 
 /** The newest unfinished attempt of this mode for the exam (the one a user can resume), or null. */
-export async function getActiveAttempt(db: Db, examId: number, mode: AttemptMode): Promise<Attempt | null> {
+export async function getActiveAttempt(
+  db: Db,
+  userId: string,
+  examId: number,
+  mode: AttemptMode,
+): Promise<Attempt | null> {
+  await assertExam(db, userId, examId);
   const r = await get<AttemptRow>(
     db,
     `SELECT * FROM attempts
@@ -106,24 +125,25 @@ export async function getActiveAttempt(db: Db, examId: number, mode: AttemptMode
  * The attempt is hidden from listAttempts (dashboard). Its recorded answers are NOT removed:
  * they were real answers, so they keep counting in getSubjectStats and getWrongAnswers.
  */
-export async function abandonAttempt(db: Db, attemptId: number): Promise<Attempt> {
-  const attempt = await getAttemptRow(db, attemptId);
+export async function abandonAttempt(db: Db, userId: string, attemptId: number): Promise<Attempt> {
+  const attempt = await getAttemptRow(db, userId, attemptId);
   if (!attempt) throw new Error(`attempt not found: ${attemptId}`);
   if (attempt.finishedAt) throw new Error(`attempt already finished: ${attemptId}`);
   await db.execute({
     sql: 'UPDATE attempts SET finished_at = ?, abandoned = 1 WHERE id = ? AND finished_at IS NULL',
     args: [nowIso(), attemptId],
   });
-  return (await getAttemptRow(db, attemptId))!;
+  return (await getAttemptRow(db, userId, attemptId))!;
 }
 
 export async function recordAnswer(
   db: Db,
+  userId: string,
   attemptId: number,
   questionId: number,
   selected: string | number | null,
 ): Promise<{ isCorrect: boolean; question: Question }> {
-  const attempt = await getAttemptRow(db, attemptId);
+  const attempt = await getAttemptRow(db, userId, attemptId);
   if (!attempt) throw new Error(`attempt not found: ${attemptId}`);
   const member = await get(
     db,
@@ -132,7 +152,7 @@ export async function recordAnswer(
     questionId,
   );
   if (!member) throw new Error(`question ${questionId} is not part of attempt ${attemptId}`);
-  const question = (await getQuestion(db, questionId))!;
+  const question = (await getQuestion(db, userId, questionId))!;
   const isCorrect = gradeAnswer(question, selected);
 
   // One statement: the seq subquery and the upsert are atomic together.
@@ -150,8 +170,8 @@ export async function recordAnswer(
   return { isCorrect, question };
 }
 
-export async function finishAttempt(db: Db, attemptId: number): Promise<Attempt> {
-  if (!(await getAttemptRow(db, attemptId))) throw new Error(`attempt not found: ${attemptId}`);
+export async function finishAttempt(db: Db, userId: string, attemptId: number): Promise<Attempt> {
+  if (!(await getAttemptRow(db, userId, attemptId))) throw new Error(`attempt not found: ${attemptId}`);
   return withTx(db, async (tx) => {
     const total = (
       await get<{ c: number }>(tx, 'SELECT COUNT(*) AS c FROM attempt_questions WHERE attempt_id = ?', attemptId)
@@ -168,15 +188,17 @@ export async function finishAttempt(db: Db, attemptId: number): Promise<Attempt>
       sql: 'UPDATE attempts SET finished_at = ?, correct = ?, total = ?, score = ? WHERE id = ?',
       args: [nowIso(), correct, total, score, attemptId],
     });
-    return (await getAttemptRow(tx, attemptId))!;
+    return (await getAttemptRow(tx, userId, attemptId))!;
   });
 }
 
+/** The attempt with its recorded answers, or null when it does not exist or belongs to another user. */
 export async function getAttempt(
   db: Db,
+  userId: string,
   id: number,
 ): Promise<(Attempt & { answers: (AttemptAnswer & { question: Question })[] }) | null> {
-  const attempt = await getAttemptRow(db, id);
+  const attempt = await getAttemptRow(db, userId, id);
   if (!attempt) return null;
   const rows = await all<{ question_id: number; selected: string | null; is_correct: number; answered_at: string }>(
     db,
@@ -194,14 +216,15 @@ export async function getAttempt(
       selected: JSON.parse(r.selected ?? 'null') as string | number | null,
       isCorrect: r.is_correct === 1,
       answeredAt: r.answered_at,
-      question: (await getQuestion(db, r.question_id))!,
+      question: (await getQuestion(db, userId, r.question_id))!,
     })),
   );
   return { ...attempt, answers };
 }
 
 /** Every question assigned to the attempt, in attempt order, including unanswered ones. */
-export async function getAttemptQuestions(db: Db, attemptId: number): Promise<Question[]> {
+export async function getAttemptQuestions(db: Db, userId: string, attemptId: number): Promise<Question[]> {
+  if (!(await getAttemptRow(db, userId, attemptId))) throw new Error(`attempt not found: ${attemptId}`);
   return (
     await all<QuestionRow>(
       db,
@@ -215,7 +238,8 @@ export async function getAttemptQuestions(db: Db, attemptId: number): Promise<Qu
 }
 
 /** Recent attempts for the dashboard. Abandoned attempts are hidden (see abandonAttempt). */
-export async function listAttempts(db: Db, examId: number, limit = 10): Promise<Attempt[]> {
+export async function listAttempts(db: Db, userId: string, examId: number, limit = 10): Promise<Attempt[]> {
+  await assertExam(db, userId, examId);
   return (
     await all<AttemptRow>(
       db,
@@ -226,7 +250,8 @@ export async function listAttempts(db: Db, examId: number, limit = 10): Promise<
   ).map(toAttempt);
 }
 
-export async function getSubjectStats(db: Db, examId: number): Promise<SubjectStat[]> {
+export async function getSubjectStats(db: Db, userId: string, examId: number): Promise<SubjectStat[]> {
+  await assertExam(db, userId, examId);
   const rows = await all<{ subject: string; question_count: number; answered_count: number; correct_rate: number | null }>(
     db,
     `SELECT q.subject AS subject,
@@ -252,7 +277,8 @@ export async function getSubjectStats(db: Db, examId: number): Promise<SubjectSt
 }
 
 /** Questions whose most recent recorded answer (across all attempts) is wrong. */
-export async function getWrongAnswers(db: Db, examId: number, limit = 50): Promise<WrongAnswer[]> {
+export async function getWrongAnswers(db: Db, userId: string, examId: number, limit = 50): Promise<WrongAnswer[]> {
+  await assertExam(db, userId, examId);
   const rows = await all<{ question_id: number; selected: string | null; answered_at: string }>(
     db,
     `SELECT aa.question_id, aa.selected, aa.answered_at
@@ -268,7 +294,7 @@ export async function getWrongAnswers(db: Db, examId: number, limit = 50): Promi
   );
   return Promise.all(
     rows.map(async (r) => ({
-      question: (await getQuestion(db, r.question_id))!,
+      question: (await getQuestion(db, userId, r.question_id))!,
       lastSelected: JSON.parse(r.selected ?? 'null') as string | number | null,
       answeredAt: r.answered_at,
     })),

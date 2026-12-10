@@ -40,11 +40,12 @@ export function toQuestion(r: QuestionRow): Question {
  */
 export async function saveQuestions(
   db: Db,
+  userId: string,
   examId: number,
   raws: unknown[],
   createdBy: CreatedBy,
 ): Promise<{ saved: Question[]; rejected: { index: number; error: string }[] }> {
-  await assertExam(db, examId);
+  await assertExam(db, userId, examId);
   const rejected: { index: number; error: string }[] = [];
   const valid: QuestionInput[] = [];
   raws.forEach((raw, index) => {
@@ -83,9 +84,11 @@ export async function saveQuestions(
 
 export async function listQuestions(
   db: Db,
+  userId: string,
   examId: number,
   opts: { subject?: string; limit?: number; random?: boolean } = {},
 ): Promise<Question[]> {
+  await assertExam(db, userId, examId);
   const limit = opts.limit ?? 100;
   const order = opts.random ? 'RANDOM()' : 'id';
   const rows = opts.subject
@@ -100,12 +103,24 @@ export async function listQuestions(
   return rows.map(toQuestion);
 }
 
-export async function getQuestion(db: Conn, id: number): Promise<Question | null> {
-  const r = await get<QuestionRow>(db, 'SELECT * FROM questions WHERE id = ?', id);
+/** The question, or null when it does not exist or its exam belongs to another user. */
+export async function getQuestion(db: Conn, userId: string, id: number): Promise<Question | null> {
+  const r = await get<QuestionRow>(
+    db,
+    `SELECT q.* FROM questions q JOIN exams e ON e.id = q.exam_id
+      WHERE q.id = ? AND e.user_id = ?`,
+    id,
+    userId,
+  );
   return r ? toQuestion(r) : null;
 }
 
-export async function countBySubject(db: Db, examId: number): Promise<{ subject: string; count: number }[]> {
+export async function countBySubject(
+  db: Db,
+  userId: string,
+  examId: number,
+): Promise<{ subject: string; count: number }[]> {
+  await assertExam(db, userId, examId);
   return all<{ subject: string; count: number }>(
     db,
     'SELECT subject, COUNT(*) AS count FROM questions WHERE exam_id = ? GROUP BY subject ORDER BY subject',

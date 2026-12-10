@@ -53,16 +53,16 @@ function safe<A>(fn: (args: A) => Promise<ToolResult>): (args: A) => Promise<Too
   };
 }
 
-async function requireExam(db: Db, examId: number): Promise<void> {
-  if (!(await getExam(db, examId))) {
+async function requireExam(db: Db, userId: string, examId: number): Promise<void> {
+  if (!(await getExam(db, userId, examId))) {
     throw new ToolError(`시험을 찾을 수 없습니다 (exam_id=${examId}). list_exams로 확인하세요.`);
   }
 }
 
 // ---------- views (snake_case for AI clients) ----------
 
-async function examView(db: Db, e: NonNullable<Awaited<ReturnType<typeof getExam>>>) {
-  const questionCount = (await countBySubject(db, e.id)).reduce((sum, s) => sum + s.count, 0);
+async function examView(db: Db, userId: string, e: NonNullable<Awaited<ReturnType<typeof getExam>>>) {
+  const questionCount = (await countBySubject(db, userId, e.id)).reduce((sum, s) => sum + s.count, 0);
   return {
     id: e.id,
     name: e.name,
@@ -128,7 +128,12 @@ const SERVER_INSTRUCTIONS = `CertiHelp: 자격증·시험 문제 은행 서버�
 
 // ---------- server ----------
 
-export function createServer(db: Db): McpServer {
+export interface ServerOptions {
+  /** Owner of every exam this server can read or write (a Better Auth user id). */
+  userId: string;
+}
+
+export function createServer(db: Db, { userId }: ServerOptions): McpServer {
   const server = new McpServer(
     { name: 'certihelp', version: SERVER_VERSION },
     { instructions: SERVER_INSTRUCTIONS },
@@ -146,7 +151,7 @@ export function createServer(db: Db): McpServer {
       inputSchema: {},
     },
     safe(async () => {
-      const exams = await Promise.all((await listExams(db)).map((e) => examView(db, e)));
+      const exams = await Promise.all((await listExams(db, userId)).map((e) => examView(db, userId, e)));
       return ok({ count: exams.length, exams });
     }),
   );
@@ -166,14 +171,14 @@ export function createServer(db: Db): McpServer {
       },
     },
     safe(async (args) => {
-      const exam = await createExam(db, {
+      const exam = await createExam(db, userId, {
         name: args.name,
         description: args.description,
         subjects: args.subjects,
         timeLimitMin: args.time_limit_min,
         passScore: args.pass_score,
       });
-      return ok({ message: '시험을 등록했습니다.', exam: await examView(db, exam) });
+      return ok({ message: '시험을 등록했습니다.', exam: await examView(db, userId, exam) });
     }),
   );
 
@@ -192,8 +197,8 @@ export function createServer(db: Db): McpServer {
       },
     },
     safe(async (args) => {
-      await requireExam(db, args.exam_id);
-      const { material, chunks } = await addMaterial(db, args.exam_id, args.title, args.content);
+      await requireExam(db, userId, args.exam_id);
+      const { material, chunks } = await addMaterial(db, userId, args.exam_id, args.title, args.content);
       return ok({
         message: '자료를 저장했습니다. search_materials로 검색할 수 있습니다.',
         material: { id: material.id, exam_id: material.examId, title: material.title, created_at: material.createdAt },
@@ -215,8 +220,8 @@ export function createServer(db: Db): McpServer {
       },
     },
     safe(async (args) => {
-      await requireExam(db, args.exam_id);
-      const results = (await searchMaterials(db, args.exam_id, args.query, args.limit ?? 5)).map((r) => ({
+      await requireExam(db, userId, args.exam_id);
+      const results = (await searchMaterials(db, userId, args.exam_id, args.query, args.limit ?? 5)).map((r) => ({
         material_id: r.materialId,
         title: r.title,
         snippet: r.snippet,
@@ -249,9 +254,9 @@ export function createServer(db: Db): McpServer {
       },
     },
     safe(async (args) => {
-      await requireExam(db, args.exam_id);
-      const { saved, rejected } = await saveQuestions(db, args.exam_id, args.questions, 'mcp');
-      const total = (await countBySubject(db, args.exam_id)).reduce((sum, s) => sum + s.count, 0);
+      await requireExam(db, userId, args.exam_id);
+      const { saved, rejected } = await saveQuestions(db, userId, args.exam_id, args.questions, 'mcp');
+      const total = (await countBySubject(db, userId, args.exam_id)).reduce((sum, s) => sum + s.count, 0);
       const message =
         rejected.length === 0
           ? `${saved.length}개 문제를 저장했습니다.`
@@ -279,9 +284,9 @@ export function createServer(db: Db): McpServer {
       },
     },
     safe(async (args) => {
-      await requireExam(db, args.exam_id);
-      const questions = await listQuestions(db, args.exam_id, { subject: args.subject, limit: args.limit ?? 50 });
-      const by_subject = (await countBySubject(db, args.exam_id)).map((s) => ({ subject: s.subject, count: s.count }));
+      await requireExam(db, userId, args.exam_id);
+      const questions = await listQuestions(db, userId, args.exam_id, { subject: args.subject, limit: args.limit ?? 50 });
+      const by_subject = (await countBySubject(db, userId, args.exam_id)).map((s) => ({ subject: s.subject, count: s.count }));
       return ok({
         count: questions.length,
         by_subject,
@@ -301,8 +306,8 @@ export function createServer(db: Db): McpServer {
       inputSchema: { exam_id: examId },
     },
     safe(async (args) => {
-      await requireExam(db, args.exam_id);
-      const subjects = (await getSubjectStats(db, args.exam_id)).map((s) => ({
+      await requireExam(db, userId, args.exam_id);
+      const subjects = (await getSubjectStats(db, userId, args.exam_id)).map((s) => ({
         subject: s.subject,
         question_count: s.questionCount,
         answered_count: s.answeredCount,
@@ -328,8 +333,8 @@ export function createServer(db: Db): McpServer {
       },
     },
     safe(async (args) => {
-      await requireExam(db, args.exam_id);
-      const items = (await getWrongAnswers(db, args.exam_id, args.limit ?? 20)).map((w) => ({
+      await requireExam(db, userId, args.exam_id);
+      const items = (await getWrongAnswers(db, userId, args.exam_id, args.limit ?? 20)).map((w) => ({
         question_id: w.question.id,
         subject: w.question.subject,
         type: w.question.type,
@@ -369,8 +374,8 @@ export function createServer(db: Db): McpServer {
       },
     },
     safe(async (args) => {
-      await requireExam(db, args.exam_id);
-      const s = await saveSummary(db, args.exam_id, { title: args.title, markdown: args.markdown });
+      await requireExam(db, userId, args.exam_id);
+      const s = await saveSummary(db, userId, args.exam_id, { title: args.title, markdown: args.markdown });
       return ok({
         message: '요약본을 저장했습니다.',
         summary: { id: s.id, exam_id: s.examId, title: s.title, created_at: s.createdAt },

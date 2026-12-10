@@ -1,7 +1,10 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { createTestDb } from './helpers';
+import { createTestUser } from '../src/testing';
 import { createExam, addMaterial, searchMaterials, listMaterials, type Db } from '../src/index';
 import { chunkText } from '../src/repo/materials';
+
+let uid = '';
 
 const KOREAN_DOC = [
   '제1장 관계형 데이터베이스',
@@ -18,16 +21,17 @@ describe('TC-CORE-06 materials', () => {
   let examB: number;
   beforeEach(async () => {
     db = await createTestDb();
-    examA = (await createExam(db, { name: 'A' })).id;
-    examB = (await createExam(db, { name: 'B' })).id;
+    uid = await createTestUser(db, 'owner@test.dev');
+    examA = (await createExam(db, uid, { name: 'A' })).id;
+    examB = (await createExam(db, uid, { name: 'B' })).id;
   });
 
   it('splits content into chunks on paragraph boundaries and reports the count', async () => {
     const big = Array.from({ length: 30 }, (_, i) => `단락 ${i} ` + '내용'.repeat(60)).join('\n\n');
-    const { material, chunks } = await addMaterial(db, examA, '긴 자료', big);
+    const { material, chunks } = await addMaterial(db, uid, examA, '긴 자료', big);
     expect(chunks).toBeGreaterThan(1);
     expect(material.examId).toBe(examA);
-    expect((await listMaterials(db, examA)).map((m) => m.title)).toEqual(['긴 자료']);
+    expect((await listMaterials(db, uid, examA)).map((m) => m.title)).toEqual(['긴 자료']);
   });
 
   it('chunkText keeps chunks near 800 chars and hard-splits oversize paragraphs', async () => {
@@ -40,8 +44,8 @@ describe('TC-CORE-06 materials', () => {
   });
 
   it('finds a Korean substring inside a paragraph (trigram FTS)', async () => {
-    await addMaterial(db, examA, '정규화 자료', KOREAN_DOC);
-    const hits = await searchMaterials(db, examA, '정규화');
+    await addMaterial(db, uid, examA, '정규화 자료', KOREAN_DOC);
+    const hits = await searchMaterials(db, uid, examA, '정규화');
     expect(hits.length).toBeGreaterThan(0);
     expect(hits[0].title).toBe('정규화 자료');
     expect(hits[0].snippet).toContain('정규화');
@@ -49,26 +53,26 @@ describe('TC-CORE-06 materials', () => {
   });
 
   it('finds 2-character queries via LIKE fallback', async () => {
-    await addMaterial(db, examA, '자료', KOREAN_DOC);
-    expect((await searchMaterials(db, examA, 'SQL')).length).toBeGreaterThan(0);
-    expect((await searchMaterials(db, examA, '정규')).length).toBeGreaterThan(0);
-    expect((await searchMaterials(db, examA, '없는단어입니다')).length).toBe(0);
+    await addMaterial(db, uid, examA, '자료', KOREAN_DOC);
+    expect((await searchMaterials(db, uid, examA, 'SQL')).length).toBeGreaterThan(0);
+    expect((await searchMaterials(db, uid, examA, '정규')).length).toBeGreaterThan(0);
+    expect((await searchMaterials(db, uid, examA, '없는단어입니다')).length).toBe(0);
   });
 
   it('does not return materials from another exam', async () => {
-    await addMaterial(db, examB, 'B 자료', KOREAN_DOC);
-    expect(await searchMaterials(db, examA, '정규화')).toEqual([]);
-    expect((await searchMaterials(db, examB, '정규화')).length).toBeGreaterThan(0);
+    await addMaterial(db, uid, examB, 'B 자료', KOREAN_DOC);
+    expect(await searchMaterials(db, uid, examA, '정규화')).toEqual([]);
+    expect((await searchMaterials(db, uid, examB, '정규화')).length).toBeGreaterThan(0);
   });
 
   it('handles quotes and special characters in queries safely', async () => {
-    await addMaterial(db, examA, '자료', 'He said "hello" to 100% of users_x.');
-    await expect(searchMaterials(db, examA, 'said "hello"')).resolves.not.toThrow();
-    await expect(searchMaterials(db, examA, '100%')).resolves.not.toThrow();
-    expect(await searchMaterials(db, examA, '   ')).toEqual([]);
+    await addMaterial(db, uid, examA, '자료', 'He said "hello" to 100% of users_x.');
+    await expect(searchMaterials(db, uid, examA, 'said "hello"')).resolves.not.toThrow();
+    await expect(searchMaterials(db, uid, examA, '100%')).resolves.not.toThrow();
+    expect(await searchMaterials(db, uid, examA, '   ')).toEqual([]);
   });
 
   it('throws for an unknown exam', async () => {
-    await expect(addMaterial(db, 777, 't', 'c')).rejects.toThrow('exam not found: 777');
+    await expect(addMaterial(db, uid, 777, 't', 'c')).rejects.toThrow('exam not found: 777');
   });
 });

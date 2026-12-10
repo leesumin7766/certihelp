@@ -8,12 +8,15 @@
     "build": "next build",
     "start": "next start -p 3000",
     "typecheck": "tsc --noEmit",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "test": "vitest run"
   },
   "dependencies": {
     "@certihelp/core": "*",
     "@libsql/client": "^0.18.0",
     "@tailwindcss/typography": "^0.5.20",
+    "better-auth": "^1.7.30",
+    "kysely": "^0.29.9",
     "next": "^16.5.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",

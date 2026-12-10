@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { openDb, type Db } from '@certihelp/core';
+import { createTestUser } from '@certihelp/core/testing';
 import { createServer } from '../src/server';
 
 let dir: string | undefined;
@@ -30,13 +31,19 @@ export async function createTestDb(): Promise<Db> {
 export interface Harness {
   client: Client;
   db: Db;
+  /** The account this server works for (createTestUser row). */
+  userId: string;
   close: () => Promise<void>;
 }
 
-/** Connects a real MCP client to createServer() over an in-memory transport, on a fresh temp-file DB. */
-export async function connectInMemory(): Promise<Harness> {
-  const db = await createTestDb();
-  const server = createServer(db);
+/**
+ * Connects a real MCP client to createServer() over an in-memory transport.
+ * Uses a fresh temp-file DB with one test user unless `db` and `userId` are given.
+ */
+export async function connectInMemory(opts: { db?: Db; userId?: string } = {}): Promise<Harness> {
+  const db = opts.db ?? (await createTestDb());
+  const userId = opts.userId ?? (await createTestUser(db, 'owner@test.dev'));
+  const server = createServer(db, { userId });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await server.connect(serverTransport);
   const client = new Client({ name: 'certihelp-test-client', version: '0.0.0' });
@@ -44,10 +51,11 @@ export async function connectInMemory(): Promise<Harness> {
   return {
     client,
     db,
+    userId,
     close: async () => {
       await client.close();
       await server.close();
-      db.close();
+      if (!opts.db) db.close(); // a shared DB is closed by its owner
     },
   };
 }

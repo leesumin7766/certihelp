@@ -245,3 +245,10 @@ export interface WrongAnswer {
   lastSelected: string | number | null;
   answeredAt: string;
 }
+
+/** A Better Auth account, as the core helpers expose it (no password or session data). */
+export interface AuthUser {
+  id: string;
+  email: string;
+  name: string;
+}

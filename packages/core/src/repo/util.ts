@@ -35,10 +35,13 @@ export function parseOrThrow<T>(schema: ZodType<T>, value: unknown): T {
   return r.data;
 }
 
-export async function examExists(db: Conn, examId: number): Promise<boolean> {
-  return (await get(db, 'SELECT 1 AS x FROM exams WHERE id = ?', examId)) !== undefined;
+/** True when the exam exists and belongs to userId. Another user's exam counts as missing. */
+export async function examExists(db: Conn, userId: string, examId: number): Promise<boolean> {
+  return (
+    (await get(db, 'SELECT 1 AS x FROM exams WHERE id = ? AND user_id = ?', examId, userId)) !== undefined
+  );
 }
 
-export async function assertExam(db: Conn, examId: number): Promise<void> {
-  if (!(await examExists(db, examId))) throw new Error(`exam not found: ${examId}`);
+export async function assertExam(db: Conn, userId: string, examId: number): Promise<void> {
+  if (!(await examExists(db, userId, examId))) throw new Error(`exam not found: ${examId}`);
 }

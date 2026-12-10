@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
-import { E2E_DB_URL, MOCK_ANTHROPIC_PORT, MOCK_ANTHROPIC_URL } from './e2e/paths';
+import { E2E_BASE_URL, E2E_DB_URL, E2E_STORAGE_STATE, MOCK_ANTHROPIC_PORT, MOCK_ANTHROPIC_URL } from './e2e/paths';
 
 const appDir = fileURLToPath(new URL('.', import.meta.url));
 
@@ -14,8 +14,10 @@ export default defineConfig({
   retries: 0,
   reporter: 'list',
   use: {
-    baseURL: `http://localhost:${PORT}`,
+    baseURL: E2E_BASE_URL,
     trace: 'off',
+    // Created by globalSetup: every spec starts signed in as the E2E user (tests that need signed-out state override it).
+    storageState: E2E_STORAGE_STATE,
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: [
@@ -32,7 +34,12 @@ export default defineConfig({
       cwd: appDir,
       url: `http://localhost:${PORT}`,
       // BYOK tests call the mock instead of api.anthropic.com.
-      env: { CERTIHELP_DB_URL: E2E_DB_URL, ANTHROPIC_BASE_URL: MOCK_ANTHROPIC_URL },
+      env: {
+        CERTIHELP_DB_URL: E2E_DB_URL,
+        ANTHROPIC_BASE_URL: MOCK_ANTHROPIC_URL,
+        BETTER_AUTH_URL: E2E_BASE_URL,
+        BETTER_AUTH_SECRET: 'certihelp-e2e-secret-used-only-by-playwright-runs',
+      },
       reuseExistingServer: false,
       timeout: 180_000,
     },

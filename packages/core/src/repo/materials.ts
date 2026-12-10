@@ -47,11 +47,12 @@ function toMaterial(r: MaterialRow): Material {
 
 export async function addMaterial(
   db: Db,
+  userId: string,
   examId: number,
   title: string,
   content: string,
 ): Promise<{ material: Material; chunks: number }> {
-  await assertExam(db, examId);
+  await assertExam(db, userId, examId);
   const t = title.trim();
   if (!t) throw new Error('title is required');
   const createdAt = nowIso();
@@ -137,10 +138,12 @@ async function matchChunks(db: Db, examId: number, q: string, limit: number): Pr
  */
 export async function searchMaterials(
   db: Db,
+  userId: string,
   examId: number,
   query: string,
   limit = 5,
 ): Promise<{ materialId: number; title: string; snippet: string }[]> {
+  await assertExam(db, userId, examId);
   const q = query.trim();
   if (!q) return [];
   return (await matchChunks(db, examId, q, limit)).map((r) => ({
@@ -164,9 +167,11 @@ export interface MaterialChunk {
  */
 export async function getMaterialChunks(
   db: Db,
+  userId: string,
   examId: number,
   opts: { query?: string; limit?: number } = {},
 ): Promise<MaterialChunk[]> {
+  await assertExam(db, userId, examId);
   const limit = opts.limit ?? 200;
   const q = opts.query?.trim() ?? '';
   const rows = q
@@ -185,7 +190,8 @@ export async function getMaterialChunks(
   return rows.map((r) => ({ materialId: r.material_id, title: r.title, content: r.content }));
 }
 
-export async function listMaterials(db: Db, examId: number): Promise<Material[]> {
+export async function listMaterials(db: Db, userId: string, examId: number): Promise<Material[]> {
+  await assertExam(db, userId, examId);
   return (
     await all<MaterialRow>(
       db,

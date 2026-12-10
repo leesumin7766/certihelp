@@ -24,20 +24,23 @@ function toExam(r: ExamRow): Exam {
   };
 }
 
-export async function createExam(db: Db, input: ExamInput): Promise<Exam> {
+/** Creates an exam owned by userId. */
+export async function createExam(db: Db, userId: string, input: ExamInput): Promise<Exam> {
   const v = parseOrThrow(ExamInput, input);
   const res = await db.execute({
-    sql: 'INSERT INTO exams (name, description, subjects, time_limit_min, pass_score, created_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING *',
-    args: [v.name, v.description || null, JSON.stringify(v.subjects), v.timeLimitMin, v.passScore, nowIso()],
+    sql: 'INSERT INTO exams (name, description, subjects, time_limit_min, pass_score, created_at, user_id) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING *',
+    args: [v.name, v.description || null, JSON.stringify(v.subjects), v.timeLimitMin, v.passScore, nowIso(), userId],
   });
   return toExam(res.rows[0] as unknown as ExamRow);
 }
 
-export async function getExam(db: Db, id: number): Promise<Exam | null> {
-  const r = await get<ExamRow>(db, 'SELECT * FROM exams WHERE id = ?', id);
+/** The exam, or null when it does not exist or belongs to another user. */
+export async function getExam(db: Db, userId: string, id: number): Promise<Exam | null> {
+  const r = await get<ExamRow>(db, 'SELECT * FROM exams WHERE id = ? AND user_id = ?', id, userId);
   return r ? toExam(r) : null;
 }
 
-export async function listExams(db: Db): Promise<Exam[]> {
-  return (await all<ExamRow>(db, 'SELECT * FROM exams ORDER BY id')).map(toExam);
+/** Exams owned by userId. */
+export async function listExams(db: Db, userId: string): Promise<Exam[]> {
+  return (await all<ExamRow>(db, 'SELECT * FROM exams WHERE user_id = ? ORDER BY id', userId)).map(toExam);
 }

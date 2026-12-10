@@ -4,16 +4,19 @@ import { getExam, getWrongAnswers } from '@certihelp/core';
 import { getDb } from '@/lib/db';
 import { answerLabel } from '@/lib/format';
 import { parseId } from '@/lib/http';
+import { requireUser } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
 
 export default async function WrongNotePage({ params }: { params: Promise<{ id: string }> }) {
+  const user = await requireUser();
+  const userId = user.id;
   const examId = parseId((await params).id);
   const db = await getDb();
-  const exam = examId === null ? null : await getExam(db, examId);
+  const exam = examId === null ? null : await getExam(db, userId, examId);
   if (!exam || examId === null) notFound();
 
-  const wrong = await getWrongAnswers(db, examId, Number.MAX_SAFE_INTEGER);
+  const wrong = await getWrongAnswers(db, userId, examId, Number.MAX_SAFE_INTEGER);
 
   return (
     <div className="space-y-6">

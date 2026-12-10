@@ -5,3 +5,4 @@ export * from './repo/materials';
 export * from './repo/questions';
 export * from './repo/attempts';
 export * from './repo/summaries';
+export * from './repo/users';

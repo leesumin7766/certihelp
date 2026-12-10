@@ -9,7 +9,7 @@ CertiHelp MCP 서버 (stdio). Claude Desktop이나 Claude Code에서 시험 등�
 ```bash
 npm install
 npm run build -w @certihelp/mcp     # dist/index.js 생성
-npm test -w @certihelp/mcp          # 빌드 후 TC-MCP-01~08 실행
+npm test -w @certihelp/mcp          # 빌드 후 TC-MCP-01~09 실행
 npm run typecheck -w @certihelp/mcp
 ```
 
@@ -17,12 +17,23 @@ DB는 libSQL(`@libsql/client`)로 엽니다. 연결 주소는 환경 변수로 �
 
 | 변수 | 설명 |
 |---|---|
+| `CERTIHELP_USER_EMAIL` | 이 서버가 대신할 계정의 이메일. 계정이 하나뿐이면 생략할 수 있고, 여러 개면 필수입니다 |
 | `CERTIHELP_DB_URL` | 연결 주소. 로컬 파일이면 `file:` 주소 (예: `file:C:/Users/admin/certihelp/data/certihelp.db`) |
 | `TURSO_DATABASE_URL` | Turso 원격 DB 주소 (`libsql://...`). 원격을 쓸 때 |
 | `TURSO_AUTH_TOKEN` | Turso 인증 토큰 (원격일 때만) |
 | `CERTIHELP_DB` | (이전 버전 호환) 파일 경로. 그대로 동작하며, 새 설정에서는 `CERTIHELP_DB_URL`을 쓰세요 |
 
 모두 없으면 저장소의 `data/certihelp.db`를 사용합니다. 웹 앱과 MCP 서버가 같은 파일을 공유할 수 있습니다.
+
+### 계정 선택
+
+MCP 서버의 모든 시험·자료·문제·요약본은 계정에 속합니다. 서버는 시작할 때 계정을 하나 고릅니다.
+
+1. `CERTIHELP_USER_EMAIL`이 있으면 그 이메일의 계정을 사용합니다 (없으면 오류로 종료).
+2. 없으면 계정이 하나뿐일 때 그 계정을 사용합니다.
+3. 계정이 없거나 여러 개인데 `CERTIHELP_USER_EMAIL`이 없으면 오류 메시지를 stderr에 쓰고 종료합니다.
+
+**처음 한 번은 웹 앱(`npm run dev`, http://localhost:3000)에서 회원가입하세요.** 계정 도입 전에 만든 기존 시험은 첫 번째 가입자에게 귀속됩니다.
 
 ## Claude Desktop 연결
 
@@ -34,7 +45,10 @@ DB는 libSQL(`@libsql/client`)로 엽니다. 연결 주소는 환경 변수로 �
     "certihelp": {
       "command": "node",
       "args": ["C:\\Users\\admin\\certihelp\\apps\\mcp\\dist\\index.js"],
-      "env": { "CERTIHELP_DB_URL": "file:C:/Users/admin/certihelp/data/certihelp.db" }
+      "env": {
+        "CERTIHELP_DB_URL": "file:C:/Users/admin/certihelp/data/certihelp.db",
+        "CERTIHELP_USER_EMAIL": "me@example.com"
+      }
     }
   }
 }
@@ -51,7 +65,7 @@ claude mcp add certihelp -- node apps/mcp/dist/index.js
 DB 경로를 바꾸려면 환경 변수를 함께 지정합니다.
 
 ```bash
-claude mcp add certihelp --env CERTIHELP_DB_URL=file:/path/to/certihelp.db -- node apps/mcp/dist/index.js
+claude mcp add certihelp --env CERTIHELP_DB_URL=file:/path/to/certihelp.db --env CERTIHELP_USER_EMAIL=me@example.com -- node apps/mcp/dist/index.js
 ```
 
 ## 제공 도구

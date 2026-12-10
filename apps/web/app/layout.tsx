@@ -2,13 +2,16 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import './globals.css';
+import { getCurrentUser } from '@/lib/session';
+import { SignOutButton } from './sign-out-button';
 
 export const metadata: Metadata = {
   title: 'CertiHelp',
   description: 'AI 자격증 시험 준비 도우미',
 };
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  const user = await getCurrentUser();
   return (
     <html lang="ko">
       <body className="min-h-screen bg-slate-50 text-slate-900 antialiased print:bg-white">
@@ -24,6 +27,18 @@ export default function RootLayout({ children }: { children: ReactNode }) {
               <Link href="/settings" className="text-sm text-slate-600 hover:text-slate-900">
                 설정
               </Link>
+              {user ? (
+                <>
+                  <span className="text-sm font-medium text-slate-900" data-testid="current-user">
+                    {user.name}
+                  </span>
+                  <SignOutButton />
+                </>
+              ) : (
+                <Link href="/sign-in" className="text-sm text-slate-600 hover:text-slate-900">
+                  로그인
+                </Link>
+              )}
             </nav>
           </div>
         </header>

@@ -14,8 +14,8 @@ function toSummary(r: SummaryRow): Summary {
   return { id: r.id, examId: r.exam_id, title: r.title, markdown: r.markdown, createdAt: r.created_at };
 }
 
-export async function saveSummary(db: Db, examId: number, input: SummaryInput): Promise<Summary> {
-  await assertExam(db, examId);
+export async function saveSummary(db: Db, userId: string, examId: number, input: SummaryInput): Promise<Summary> {
+  await assertExam(db, userId, examId);
   const v = parseOrThrow(SummaryInput, input);
   const res = await db.execute({
     sql: 'INSERT INTO summaries (exam_id, title, markdown, created_at) VALUES (?, ?, ?, ?) RETURNING *',
@@ -24,12 +24,20 @@ export async function saveSummary(db: Db, examId: number, input: SummaryInput): 
   return toSummary(res.rows[0] as unknown as SummaryRow);
 }
 
-export async function getSummary(db: Db, id: number): Promise<Summary | null> {
-  const r = await get<SummaryRow>(db, 'SELECT * FROM summaries WHERE id = ?', id);
+/** The summary, or null when it does not exist or its exam belongs to another user. */
+export async function getSummary(db: Db, userId: string, id: number): Promise<Summary | null> {
+  const r = await get<SummaryRow>(
+    db,
+    `SELECT s.* FROM summaries s JOIN exams e ON e.id = s.exam_id
+      WHERE s.id = ? AND e.user_id = ?`,
+    id,
+    userId,
+  );
   return r ? toSummary(r) : null;
 }
 
-export async function listSummaries(db: Db, examId: number): Promise<Summary[]> {
+export async function listSummaries(db: Db, userId: string, examId: number): Promise<Summary[]> {
+  await assertExam(db, userId, examId);
   return (await all<SummaryRow>(db, 'SELECT * FROM summaries WHERE exam_id = ? ORDER BY id DESC', examId)).map(
     toSummary,
   );

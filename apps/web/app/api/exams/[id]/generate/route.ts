@@ -5,6 +5,7 @@ import { getDb } from '@/lib/db';
 import { MODELS } from '@/lib/byok';
 import { apiError, parseId, readBody, validate } from '@/lib/http';
 import { buildContext, buildSystemPrompt, buildUserPrompt, callAnthropic, extractJsonArray } from '@/lib/generate';
+import { requireApiUser } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,9 +27,12 @@ const GenerateBody = z.object({
  * stored, logged, or echoed back.
  */
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const auth = await requireApiUser();
+  if (!auth.ok) return auth.response;
+  const userId = auth.user.id;
   const examId = parseId((await params).id);
   const db = await getDb();
-  const exam = examId === null ? null : await getExam(db, examId);
+  const exam = examId === null ? null : await getExam(db, userId, examId);
   if (examId === null || !exam) return apiError(404, '시험을 찾을 수 없습니다.');
 
   const apiKey = req.headers.get('x-user-api-key')?.trim() ?? '';
@@ -47,8 +51,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   let context: string | undefined;
   if (input.useMaterials) {
     // Prefer chunks that mention the subject; if none do, ground on the exam's materials as a whole.
-    let chunks = input.subject ? await getMaterialChunks(db, examId, { query: input.subject }) : [];
-    if (chunks.length === 0) chunks = await getMaterialChunks(db, examId);
+    let chunks = input.subject ? await getMaterialChunks(db, userId, examId, { query: input.subject }) : [];
+    if (chunks.length === 0) chunks = await getMaterialChunks(db, userId, examId);
     if (chunks.length === 0) {
       return apiError(400, '이 시험에 등록된 자료가 없습니다. 자료를 먼저 추가하거나 \'참고 자료 사용\'을 끄세요.');
     }
@@ -68,6 +72,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return apiError(502, 'AI 응답을 문제 JSON 배열로 해석하지 못했습니다. 다시 시도하세요.');
   }
 
-  const { saved, rejected } = await saveQuestions(db, examId, items.slice(0, input.count), 'api');
+  const { saved, rejected } = await saveQuestions(db, userId, examId, items.slice(0, input.count), 'api');
   return NextResponse.json({ saved: saved.length, rejected }, { headers: { 'cache-control': 'no-store' } });
 }

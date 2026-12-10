@@ -5,16 +5,19 @@ import { getDb } from '@/lib/db';
 import { formatDateTime } from '@/lib/format';
 import { parseId } from '@/lib/http';
 import { SummaryForm } from './summary-form';
+import { requireUser } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
 
 export default async function SummariesPage({ params }: { params: Promise<{ id: string }> }) {
+  const user = await requireUser();
+  const userId = user.id;
   const examId = parseId((await params).id);
   const db = await getDb();
-  const exam = examId === null ? null : await getExam(db, examId);
+  const exam = examId === null ? null : await getExam(db, userId, examId);
   if (!exam || examId === null) notFound();
 
-  const summaries = await listSummaries(db, examId);
+  const summaries = await listSummaries(db, userId, examId);
 
   return (
     <div className="space-y-6">

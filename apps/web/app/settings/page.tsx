@@ -1,10 +1,12 @@
+import { requireUser } from '@/lib/session';
 import { SettingsForm } from './settings-form';
 
-export const dynamic = 'force-static';
+export const dynamic = 'force-dynamic';
 
 export const metadata = { title: '설정 · CertiHelp' };
 
-export default function SettingsPage() {
+export default async function SettingsPage() {
+  await requireUser();
   return (
     <div className="mx-auto max-w-2xl space-y-8">
       <div>

@@ -11,6 +11,7 @@ import { getDb } from '@/lib/db';
 import { toPublic } from '@/lib/attempt-view';
 import { apiError, readBody, validate } from '@/lib/http';
 import type { StartAttemptResult } from '@/lib/types';
+import { requireApiUser } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,6 +40,9 @@ function shuffle<T>(items: T[]): T[] {
 }
 
 export async function POST(req: Request) {
+  const auth = await requireApiUser();
+  if (!auth.ok) return auth.response;
+  const userId = auth.user.id;
   const body = await readBody(req);
   if (!body.ok) return apiError(400, 'JSON 본문이 올바르지 않습니다.');
   const parsed = validate(StartBody, body.value);
@@ -46,24 +50,24 @@ export async function POST(req: Request) {
   const { examId, mode, subject, wrong } = parsed.data;
 
   const db = await getDb();
-  const exam = await getExam(db, examId);
+  const exam = await getExam(db, userId, examId);
   if (!exam) return apiError(404, '시험을 찾을 수 없습니다.');
 
   const limit = parsed.data.count ?? (mode === 'mock' ? MAX_COUNT : 20);
   let chosen: Question[];
   if (wrong) {
     // Wrong-note mode: every question whose most recent recorded answer is wrong, shuffled, then capped.
-    const pool = (await getWrongAnswers(db, examId, Number.MAX_SAFE_INTEGER))
+    const pool = (await getWrongAnswers(db, userId, examId, Number.MAX_SAFE_INTEGER))
       .map((w) => w.question)
       .filter((q) => subject === undefined || q.subject === subject);
     chosen = shuffle(pool).slice(0, limit);
     if (chosen.length === 0) return apiError(400, '오답노트에 풀 문제가 없습니다.');
   } else {
-    chosen = await listQuestions(db, examId, { subject, random: true, limit });
+    chosen = await listQuestions(db, userId, examId, { subject, random: true, limit });
     if (chosen.length === 0) return apiError(400, '출제할 문제가 없습니다. 먼저 문제를 가져오세요.');
   }
 
-  const attempt = await startAttempt(db, examId, mode, chosen.map((q) => q.id));
+  const attempt = await startAttempt(db, userId, examId, mode, chosen.map((q) => q.id));
   const result: StartAttemptResult = {
     attemptId: attempt.id,
     mode,

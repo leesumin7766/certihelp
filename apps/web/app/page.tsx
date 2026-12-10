@@ -2,15 +2,18 @@ import Link from 'next/link';
 import { countBySubject, listExams } from '@certihelp/core';
 import { getDb } from '@/lib/db';
 import { ExamCreateForm } from './exam-create-form';
+import { requireUser } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
 
 export default async function HomePage() {
+  const user = await requireUser();
+  const userId = user.id;
   const db = await getDb();
   const exams = await Promise.all(
-    (await listExams(db)).map(async (exam) => ({
+    (await listExams(db, userId)).map(async (exam) => ({
       ...exam,
-      questionCount: (await countBySubject(db, exam.id)).reduce((sum, r) => sum + r.count, 0),
+      questionCount: (await countBySubject(db, userId, exam.id)).reduce((sum, r) => sum + r.count, 0),
     })),
   );
 

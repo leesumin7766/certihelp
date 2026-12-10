@@ -6,6 +6,7 @@ import { isAnsweredSelection } from '@/lib/attempt-view';
 import { parseId } from '@/lib/http';
 import type { ResumeInfo } from '@/lib/types';
 import { SolveSession } from './solve-session';
+import { requireUser } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,9 +23,11 @@ export default async function SolvePage({
   params: Promise<{ id: string }>;
   searchParams: Promise<Search>;
 }) {
+  const user = await requireUser();
+  const userId = user.id;
   const examId = parseId((await params).id);
   const db = await getDb();
-  const exam = examId === null ? null : await getExam(db, examId);
+  const exam = examId === null ? null : await getExam(db, userId, examId);
   if (!exam || examId === null) notFound();
 
   const sp = await searchParams;
@@ -49,9 +52,9 @@ export default async function SolvePage({
   // An unfinished attempt of this mode can be continued. Wrong-note runs and ?new=1 always start fresh.
   let resume: ResumeInfo | undefined;
   if (!wrong && first(sp.new) !== '1') {
-    const active = await getActiveAttempt(db, examId, mode);
+    const active = await getActiveAttempt(db, userId, examId, mode);
     if (active) {
-      const detail = (await getAttempt(db, active.id))!;
+      const detail = (await getAttempt(db, userId, active.id))!;
       resume = {
         attemptId: active.id,
         startedAt: active.startedAt,

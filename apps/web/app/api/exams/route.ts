@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { createExam } from '@certihelp/core';
 import { getDb } from '@/lib/db';
 import { apiError, readBody, validate } from '@/lib/http';
+import { requireApiUser } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,12 +28,15 @@ const ExamBody = z.object({
 });
 
 export async function POST(req: Request) {
+  const auth = await requireApiUser();
+  if (!auth.ok) return auth.response;
+  const userId = auth.user.id;
   const body = await readBody(req);
   if (!body.ok) return apiError(400, 'JSON 본문이 올바르지 않습니다.');
   const parsed = validate(ExamBody, body.value);
   if (!parsed.ok) return apiError(400, parsed.message);
   try {
-    const exam = await createExam(await getDb(), parsed.data);
+    const exam = await createExam(await getDb(), userId, parsed.data);
     return NextResponse.json({ exam }, { status: 201 });
   } catch (err) {
     return apiError(400, err instanceof Error ? err.message : '시험을 등록하지 못했습니다.');
