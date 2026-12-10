@@ -8,6 +8,7 @@ import { getDb } from '@/lib/db';
 import { formatDateTime } from '@/lib/format';
 import { parseId } from '@/lib/http';
 import { PrintButton } from './print-button';
+import { SummaryDeleteButton } from './summary-delete';
 import { requireUser } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
@@ -56,7 +57,10 @@ export default async function SummaryPage({ params }: { params: Promise<Params> 
             &quot;PDF로 저장&quot;으로 선택하세요.
           </p>
         </div>
-        <PrintButton title={summary.title} />
+        <div className="flex flex-wrap items-center gap-2">
+          <SummaryDeleteButton examId={exam.id} summaryId={summary.id} />
+          <PrintButton title={summary.title} />
+        </div>
       </div>
 
       <article

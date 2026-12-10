@@ -1,9 +1,10 @@
 import 'server-only';
 import { betterAuth } from 'better-auth';
+import { APIError } from 'better-auth/api';
 import { admin, jwt } from 'better-auth/plugins';
 import { oauthProvider } from '@better-auth/oauth-provider';
 import { createClient, type Client } from '@libsql/client';
-import { claimOrphanExams, listUsers } from '@certihelp/core';
+import { claimOrphanExams, countAdmins, deleteUserData, getUserRole, listUsers } from '@certihelp/core';
 import { getDb, getDbConfig } from './db';
 import { LibsqlDialect } from './libsql-dialect';
 
@@ -83,6 +84,24 @@ function createAuth() {
     // Client IP for rate limiting: Vercel sets x-vercel-forwarded-for itself (clients cannot spoof it);
     // x-forwarded-for is only the fallback for local runs and E2E.
     advanced: { ipAddress: { ipAddressHeaders: ['x-vercel-forwarded-for', 'x-forwarded-for'] } },
+    // Self-service account deletion (/settings). Better Auth checks the password, then runs beforeDelete, then removes
+    // the user row (sessions and accounts follow). The app data goes first, in beforeDelete, so nothing is left behind.
+    user: {
+      deleteUser: {
+        enabled: true,
+        beforeDelete: async (user) => {
+          const db = await getDb();
+          // The last admin keeps the admin area reachable: refuse here, not only in the UI.
+          if ((await getUserRole(db, user.id)) === 'admin' && (await countAdmins(db)) <= 1) {
+            throw APIError.from('BAD_REQUEST', {
+              code: 'LAST_ADMIN',
+              message: '마지막 관리자 계정은 삭제할 수 없습니다. 다른 관리자를 지정한 뒤 다시 시도하세요.',
+            });
+          }
+          await deleteUserData(db, user.id);
+        },
+      },
+    },
     emailAndPassword: {
       enabled: true,
       minPasswordLength: 8,

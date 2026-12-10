@@ -87,6 +87,33 @@ node scripts/check-deploy.mjs https://<배포 도메인>
 
 모든 줄이 `PASS`이면 다음 단계로 갑니다.
 
+### 배포 후 전체 점검
+
+`scripts/check-deploy.mjs`는 엔드포인트만 봅니다. 사용자 흐름까지 확인하려면 `scripts/smoke-prod.mjs`를 실행합니다. 임시 계정을 화면에서 가입하고, 관리자 계정으로 시험을 만들어 문제를 가져오고, 연습·모의고사를 풀고, 결과·오답노트·요약본(표, PDF)·BYOK 안내를 보고, 원격 MCP 연결(OAuth, 도구 9개, `save_questions`)을 확인합니다. 마지막에 만든 시험과 임시 계정을 지우고, 지운 계정의 세션이 더 이상 동작하지 않는지 봅니다.
+
+```bash
+# macOS / Linux
+cd certihelp && npm ci && npx playwright install chromium
+BASE_URL=https://<배포 도메인> \
+SMOKE_ADMIN_EMAIL=<관리자 이메일> SMOKE_ADMIN_PASSWORD='<관리자 비밀번호>' \
+node scripts/smoke-prod.mjs
+```
+
+```powershell
+# Windows (PowerShell)
+$env:BASE_URL = "https://<배포 도메인>"
+$env:SMOKE_ADMIN_EMAIL = "<관리자 이메일>"
+$env:SMOKE_ADMIN_PASSWORD = "<관리자 비밀번호>"
+node scripts/smoke-prod.mjs
+```
+
+- 단계마다 `PASS` 또는 `FAIL`을 한 줄씩 출력하고, 실패하면 종료 코드 1로 끝납니다. 실패해도 정리 작업(시험·임시 계정 삭제)은 시도합니다.
+- 관리자 비밀번호는 명령 기록에 남지 않도록 환경 변수로만 넘기세요. 스크립트는 비밀번호를 출력하지 않습니다.
+- 회원가입과 로그인은 서버 제한(10초에 3회) 때문에 11초 간격으로 호출합니다. 전체 실행은 1~2분 걸립니다.
+- 프록시가 필요하면 `HTTPS_PROXY`를 설정하세요. `NO_PROXY`에 있는 호스트와 `localhost`는 프록시를 거치지 않습니다.
+- 원격 MCP 점검으로 만든 OAuth 클라이언트(`스모크 커넥터 …`)는 삭제되지 않고 관리자 계정에 남습니다. 필요하면 확인 후 정리하세요.
+- 로컬에서 같은 스크립트를 돌려 보려면 `apps/web`에서 `npx playwright test e2e/tc-smoke-01.spec.ts`를 실행합니다 (TC-SMOKE-01, 로컬 E2E 서버와 E2E 관리자 계정을 사용).
+
 ## 6. claude.ai / ChatGPT 연결
 
 **claude.ai**
