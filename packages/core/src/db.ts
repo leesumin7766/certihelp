@@ -279,7 +279,8 @@ export async function openDb(opts: OpenDbOptions = {}): Promise<Db> {
   const url = resolveDbUrl(opts);
   const authToken = opts.authToken ?? process.env.TURSO_AUTH_TOKEN;
   const file = localFilePath(url);
-  if (file) mkdirSync(dirname(resolve(file)), { recursive: true });
+  // Local files only (Turso on Vercel). The ignore hint keeps Turbopack from tracing the whole project here.
+  if (file) mkdirSync(dirname(resolve(/* turbopackIgnore: true */ file)), { recursive: true });
 
   // `timeout` sets the busy timeout on every pooled native connection; the PRAGMA below only reaches one.
   const db = createClient({ url, authToken, intMode: 'number', ...(file ? { timeout: 5000 } : {}) });
