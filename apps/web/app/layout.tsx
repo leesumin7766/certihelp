@@ -26,16 +26,29 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             </Link>
             <nav aria-label="주 메뉴" className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 whitespace-nowrap sm:gap-x-5">
               <Link href="/" className="text-sm text-slate-600 hover:text-slate-900">
-                시험 목록
+                대시보드
+              </Link>
+              <Link href="/schedules" className="text-sm text-slate-600 hover:text-slate-900">
+                시험 일정
+              </Link>
+              {user && (
+                <Link href="/study" className="text-sm text-slate-600 hover:text-slate-900">
+                  내 학습 공간
+                </Link>
+              )}
+              <Link href="/guide" className="text-sm text-slate-600 hover:text-slate-900">
+                사용 안내
               </Link>
               {user?.role === 'admin' && (
                 <Link href="/admin" className="text-sm text-slate-600 hover:text-slate-900">
                   관리 페이지
                 </Link>
               )}
-              <Link href="/settings" className="text-sm text-slate-600 hover:text-slate-900">
-                설정
-              </Link>
+              {user && (
+                <Link href="/settings" className="text-sm text-slate-600 hover:text-slate-900">
+                  설정
+                </Link>
+              )}
               {user ? (
                 <>
                   <span className="flex flex-col items-end leading-tight">
@@ -49,9 +62,17 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
                   <SignOutButton />
                 </>
               ) : (
-                <Link href="/sign-in" className="text-sm text-slate-600 hover:text-slate-900">
-                  로그인
-                </Link>
+                <>
+                  <Link href="/sign-in" className="text-sm text-slate-600 hover:text-slate-900">
+                    로그인
+                  </Link>
+                  <Link
+                    href="/sign-up"
+                    className="rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-700"
+                  >
+                    회원가입
+                  </Link>
+                </>
               )}
             </nav>
           </div>

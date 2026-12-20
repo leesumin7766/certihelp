@@ -58,8 +58,8 @@ export default async function ExamDashboardPage({ params }: { params: Promise<{ 
       <section aria-labelledby="exam-title" className="space-y-4">
         <div>
           <p className="text-sm text-slate-500">
-            <Link href="/" className="hover:underline">
-              시험 목록
+            <Link href="/study" className="hover:underline">
+              내 학습 공간
             </Link>{' '}
             / 대시보드
           </p>

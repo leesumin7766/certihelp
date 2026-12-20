@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isIsoDate } from './date';
 
 export const DIFFICULTIES = ['easy', 'medium', 'hard'] as const;
 export const QUESTION_TYPES = ['multiple_choice', 'short_answer'] as const;
@@ -188,6 +189,8 @@ export interface Exam {
   subjects: string[];
   timeLimitMin: number;
   passScore: number;
+  /** The certification this study space is linked to (set when a goal creates it), or null. */
+  certId: number | null;
   createdAt: string;
 }
 
@@ -262,3 +265,201 @@ export interface AuthUser {
   email: string;
   name: string;
 }
+
+// ---- Certification catalog, exam sessions, goals (migration v7) ----
+
+export const CERT_SOURCES = ['qnet', 'manual'] as const;
+export const SESSION_STAGES = ['written', 'practical', 'single'] as const;
+export const GOAL_STATUSES = ['planned', 'applied', 'passed', 'failed'] as const;
+/** open: 접수 중, upcoming: 접수 예정, closed: 접수 마감, ended: 시험 종료, unknown: 접수 일정 미정 */
+export const REG_STATUSES = ['open', 'upcoming', 'closed', 'ended', 'unknown'] as const;
+
+export type CertSource = (typeof CERT_SOURCES)[number];
+export type SessionStage = (typeof SESSION_STAGES)[number];
+export type GoalStatus = (typeof GOAL_STATUSES)[number];
+export type RegStatus = (typeof REG_STATUSES)[number];
+
+/** One subject of a written or practical exam. Names only where the subject list is known. */
+export interface CertSubject {
+  name: string;
+  questionCount: number | null;
+}
+
+/** Pass rule: average score of all subjects, and the minimum score of each subject (과락). */
+export interface PassRule {
+  average: number;
+  perSubjectMin: number;
+}
+
+export interface Certification {
+  id: number;
+  slug: string;
+  name: string;
+  category: string;
+  organizer: string | null;
+  grade: string | null;
+  subjects: CertSubject[];
+  questionCount: number | null;
+  timeLimitMin: number | null;
+  passRule: PassRule | null;
+  officialUrl: string | null;
+  source: CertSource;
+  sourceCode: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ExamSession {
+  id: number;
+  certId: number;
+  year: number;
+  round: number;
+  stage: SessionStage;
+  regStart: string | null;
+  regEnd: string | null;
+  examStart: string;
+  examEnd: string | null;
+  resultDate: string | null;
+  source: CertSource;
+  sourceUrl: string | null;
+  checkedAt: string | null;
+}
+
+/** An exam session with its certification (what the schedule pages show). */
+export interface ScheduledSession extends ExamSession {
+  cert: Pick<Certification, 'id' | 'slug' | 'name' | 'category' | 'organizer' | 'officialUrl'>;
+  regStatus: RegStatus;
+}
+
+export interface Goal {
+  id: number;
+  userId: string;
+  certId: number;
+  sessionId: number | null;
+  targetDate: string;
+  status: GoalStatus;
+  examId: number | null;
+  createdAt: string;
+}
+
+const optionalText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max, `${max}자 이하로 입력하세요`)
+    .nullish()
+    .transform((v) => (v ? v : null));
+
+const optionalUrl = z
+  .string()
+  .trim()
+  .nullish()
+  .transform((v) => (v ? v : null))
+  .refine((v) => v === null || /^https?:\/\/\S+$/.test(v), '출처·공식 주소는 http(s):// 로 시작해야 합니다');
+
+const isoDateField = (label: string) =>
+  z
+    .string()
+    .trim()
+    .nullish()
+    .transform((v) => (v ? v : null))
+    .refine((v) => v === null || isIsoDate(v), `${label}: 날짜는 YYYY-MM-DD 형식이어야 합니다`);
+
+export const CertificationInput = z.object({
+  slug: z
+    .string({ error: '슬러그(slug)를 입력하세요' })
+    .trim()
+    .regex(/^[a-z0-9][a-z0-9-]{0,59}$/, '슬러그는 영문 소문자·숫자·하이픈만 쓸 수 있습니다'),
+  name: z.string().trim().min(1, '자격증 이름을 입력하세요').max(100, '자격증 이름은 100자 이하여야 합니다'),
+  category: z.string().trim().min(1, '분야를 입력하세요').max(30).default('IT'),
+  organizer: optionalText(100),
+  grade: optionalText(30),
+  subjects: z
+    .array(
+      z.object({
+        name: z.string().trim().min(1, '과목 이름이 비어 있습니다'),
+        questionCount: z.number().int().min(0).nullish().transform((v) => v ?? null),
+      }),
+    )
+    .default([]),
+  questionCount: z.number().int('문항 수는 정수여야 합니다').min(0).nullish().transform((v) => v ?? null),
+  timeLimitMin: z.number().int('시험 시간은 정수(분)여야 합니다').min(1, '시험 시간은 1분 이상이어야 합니다').nullish().transform((v) => v ?? null),
+  passRule: z
+    .object({
+      average: z.number().min(0).max(100),
+      perSubjectMin: z.number().min(0).max(100),
+    })
+    .nullish()
+    .transform((v) => v ?? null),
+  officialUrl: optionalUrl,
+  source: z.enum(CERT_SOURCES).default('manual'),
+  sourceCode: optionalText(60),
+});
+/** Output of CertificationInput: what the repo stores. */
+export type CertificationValues = z.output<typeof CertificationInput>;
+
+/**
+ * Exam session input. Dates are YYYY-MM-DD. Present dates must follow the order
+ * reg_start ≤ reg_end ≤ exam_start ≤ exam_end ≤ result_date. source_url is required for manual entries.
+ */
+export const ExamSessionInput = z
+  .object({
+    year: z.number({ error: '연도를 입력하세요' }).int().min(2000, '연도는 2000 이상이어야 합니다').max(2100),
+    round: z.number({ error: '회차를 입력하세요' }).int().min(1, '회차는 1 이상이어야 합니다').max(99),
+    stage: z.enum(SESSION_STAGES).default('single'),
+    regStart: isoDateField('접수 시작일'),
+    regEnd: isoDateField('접수 마감일'),
+    examStart: z
+      .string({ error: '시험일을 입력하세요' })
+      .trim()
+      .refine((v) => isIsoDate(v), '시험일: 날짜는 YYYY-MM-DD 형식이어야 합니다'),
+    examEnd: isoDateField('시험 종료일'),
+    resultDate: isoDateField('합격 발표일'),
+    source: z.enum(CERT_SOURCES).default('manual'),
+    sourceUrl: optionalUrl,
+  })
+  .superRefine((s, ctx) => {
+    const steps: [label: string, value: string | null][] = [
+      ['접수 시작일', s.regStart],
+      ['접수 마감일', s.regEnd],
+      ['시험일', s.examStart],
+      ['시험 종료일', s.examEnd],
+      ['합격 발표일', s.resultDate],
+    ];
+    const present = steps.filter((p): p is [string, string] => p[1] !== null);
+    for (let i = 1; i < present.length; i++) {
+      const [prevLabel, prev] = present[i - 1];
+      const [label, value] = present[i];
+      if (value < prev) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [label],
+          message: `${label}(${value})은 ${prevLabel}(${prev})보다 빠를 수 없습니다`,
+        });
+      }
+    }
+    if (s.source === 'manual' && !s.sourceUrl) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['sourceUrl'],
+        message: '출처 URL을 입력하세요 (직접 입력한 일정은 공식 공고 주소가 필요합니다)',
+      });
+    }
+  });
+export type ExamSessionValues = z.output<typeof ExamSessionInput>;
+
+/** Goal creation: a session, or a custom target date when no session is chosen. */
+export const GoalInput = z
+  .object({
+    certSlug: z.string({ error: '자격증을 선택하세요' }).trim().min(1, '자격증을 선택하세요'),
+    sessionId: z.number().int().positive().nullish().transform((v) => v ?? null),
+    targetDate: isoDateField('목표 날짜'),
+    createStudySpace: z.boolean().default(true),
+  })
+  .superRefine((g, ctx) => {
+    if (g.sessionId === null && g.targetDate === null) {
+      ctx.addIssue({ code: 'custom', path: ['sessionId'], message: '시험 회차를 고르거나 목표 날짜를 입력하세요' });
+    }
+  });
+export type GoalValues = z.output<typeof GoalInput>;
+

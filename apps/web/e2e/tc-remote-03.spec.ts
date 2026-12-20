@@ -54,7 +54,7 @@ test.describe('TC-REMOTE-03', () => {
     }
 
     // The E2E user's browser session (default storage state) sees the exam and its question.
-    await page.goto('/');
+    await page.goto('/study');
     await expect(page.getByTestId('exam-card').filter({ hasText: examName })).toBeVisible();
     await page.goto(`${E2E_BASE_URL}/exams/${examId}`);
     await expect(page.getByTestId('question-count')).toHaveText('1');

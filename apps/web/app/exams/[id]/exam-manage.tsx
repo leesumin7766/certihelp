@@ -172,7 +172,7 @@ function ExamDeletePanel({ exam, onCancel }: { exam: ExamSettings; onCancel: () 
       setError(await readApiError(res, '시험을 삭제하지 못했습니다.'));
       return;
     }
-    router.push('/');
+    router.push('/study');
     router.refresh();
   }
 

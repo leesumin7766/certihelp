@@ -205,6 +205,7 @@ export async function deleteUserData(db: Db, userId: string): Promise<void> {
       [`DELETE FROM attempts WHERE exam_id IN (${ownedExams})`, [userId]],
       [`DELETE FROM questions WHERE exam_id IN (${ownedExams})`, [userId]],
       [`DELETE FROM summaries WHERE exam_id IN (${ownedExams})`, [userId]],
+      [`DELETE FROM user_goals WHERE user_id = ?`, [userId]],
       [`DELETE FROM exams WHERE user_id = ?`, [userId]],
       [`DELETE FROM "oauthAccessToken" WHERE "userId" = ? OR "clientId" IN (${ownedClients})`, [userId, userId]],
       [`DELETE FROM "oauthRefreshToken" WHERE "userId" = ? OR "clientId" IN (${ownedClients})`, [userId, userId]],

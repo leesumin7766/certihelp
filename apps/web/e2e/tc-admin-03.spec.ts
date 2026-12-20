@@ -40,8 +40,8 @@ test.describe('TC-ADMIN-03', () => {
 
       // The victim's session no longer works: pages send them to sign-in, and the API answers 401.
       const victimPage = await victimCtx.newPage();
-      await victimPage.goto('/');
-      await expect(victimPage).toHaveURL(/\/sign-in\?next=%2F$/);
+      await victimPage.goto('/study');
+      await expect(victimPage).toHaveURL(/\/sign-in\?next=%2Fstudy$/);
       const api = await victimCtx.request.post('/api/exams', { data: { name: '무인증' } });
       expect(api.status()).toBe(401);
 

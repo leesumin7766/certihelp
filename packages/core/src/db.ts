@@ -2,6 +2,7 @@ import { createClient, type Client, type Transaction } from '@libsql/client';
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { seedCertifications } from './catalog';
 
 /** Connection handle. Local file (`file:`), in-memory (`:memory:`) or remote Turso (`libsql://`). */
 export type Db = Client;
@@ -219,7 +220,81 @@ const MIGRATIONS: Migration[] = [
     // ONE-TIME production seed (see the comment above). Do not copy this line into a later migration.
     await t.execute(`UPDATE "user" SET role = 'admin' WHERE email = 'admin@certihelp.test'`);
   },
+  // v7: dashboard and exam schedules (docs/DESIGN-dashboard.md section 5). Tables are created with IF NOT EXISTS;
+  // the exams.cert_id column is added only when missing. The IT certification catalog is seeded in the same step, with
+  // insert-if-missing semantics (catalog.ts), so later admin edits are never overwritten. No exam sessions are seeded.
+  async (t) => {
+    await t.executeMultiple(V7_SQL);
+    const cols = (await t.execute('PRAGMA table_info(exams)')).rows;
+    if (!cols.some((c) => c.name === 'cert_id')) {
+      await t.execute('ALTER TABLE exams ADD COLUMN cert_id INTEGER REFERENCES certifications(id) ON DELETE SET NULL');
+    }
+    await t.execute('CREATE INDEX IF NOT EXISTS idx_exams_cert ON exams(cert_id)');
+    await seedCertifications(t, new Date().toISOString());
+  },
 ];
+
+const V7_SQL = `
+  CREATE TABLE IF NOT EXISTS certifications (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    slug           TEXT NOT NULL UNIQUE,
+    name           TEXT NOT NULL,
+    category       TEXT NOT NULL DEFAULT 'IT',
+    organizer      TEXT,
+    grade          TEXT,
+    subjects       TEXT NOT NULL DEFAULT '[]',   -- JSON [{name, questionCount}]
+    question_count INTEGER,
+    time_limit_min INTEGER,
+    pass_rule      TEXT,                         -- JSON {average, perSubjectMin}
+    official_url   TEXT,
+    source         TEXT NOT NULL CHECK (source IN ('qnet', 'manual')),
+    source_code    TEXT,
+    created_at     TEXT NOT NULL,
+    updated_at     TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS exam_sessions (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    cert_id     INTEGER NOT NULL REFERENCES certifications(id) ON DELETE CASCADE,
+    year        INTEGER NOT NULL,
+    round       INTEGER NOT NULL,
+    stage       TEXT NOT NULL DEFAULT 'single' CHECK (stage IN ('written', 'practical', 'single')),
+    reg_start   TEXT,
+    reg_end     TEXT,
+    exam_start  TEXT NOT NULL,
+    exam_end    TEXT,
+    result_date TEXT,
+    source      TEXT NOT NULL CHECK (source IN ('qnet', 'manual')),
+    source_url  TEXT,
+    checked_at  TEXT,
+    UNIQUE (cert_id, year, round, stage)
+  );
+  CREATE INDEX IF NOT EXISTS idx_exam_sessions_reg_end ON exam_sessions(reg_end);
+
+  CREATE TABLE IF NOT EXISTS user_goals (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id     TEXT NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
+    cert_id     INTEGER NOT NULL REFERENCES certifications(id) ON DELETE CASCADE,
+    session_id  INTEGER REFERENCES exam_sessions(id) ON DELETE SET NULL,
+    target_date TEXT NOT NULL,
+    status      TEXT NOT NULL DEFAULT 'planned' CHECK (status IN ('planned', 'applied', 'passed', 'failed')),
+    exam_id     INTEGER REFERENCES exams(id) ON DELETE SET NULL,
+    created_at  TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_user_goals_user ON user_goals(user_id);
+
+  -- Written by the sync job (D2). Created now so the schema is complete; nothing writes to it yet.
+  CREATE TABLE IF NOT EXISTS sync_runs (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    source      TEXT NOT NULL,
+    started_at  TEXT NOT NULL,
+    finished_at TEXT,
+    ok          INTEGER CHECK (ok IN (0, 1)),
+    inserted    INTEGER NOT NULL DEFAULT 0,
+    updated     INTEGER NOT NULL DEFAULT 0,
+    error       TEXT
+  );
+`;
 
 const V6_ADMIN_ALTERS: [table: string, column: string, sql: string][] = [
   ['user', 'role', 'alter table "user" add column "role" text;'],

@@ -2,9 +2,17 @@ import { getSessionCookie } from 'better-auth/cookies';
 import { NextResponse, type NextRequest } from 'next/server';
 import { canonicalDecision, publicOriginFrom } from '@/lib/origin';
 
-/** Paths the cookie gate skips: the auth pages and API, the public discovery documents and the MCP endpoint. */
+/**
+ * Paths the cookie gate skips: the auth pages and API, the public discovery documents, the MCP endpoint and the public
+ * pages (dashboard, schedules, certification pages, guide). The public pages still show personal sections when a session
+ * exists: they call getCurrentUser(), not requireUser().
+ */
 function isOpenPath(pathname: string): boolean {
   return (
+    pathname === '/' ||
+    pathname === '/schedules' ||
+    pathname.startsWith('/certs/') ||
+    pathname === '/guide' ||
     pathname === '/sign-in' ||
     pathname === '/sign-up' ||
     pathname.startsWith('/api/auth/') ||

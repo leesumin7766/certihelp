@@ -1,14 +1,76 @@
-import { listUsersWithStats } from '@certihelp/core';
+import Link from 'next/link';
+import {
+  listAllExamSessions,
+  listCertifications,
+  listUsersWithStats,
+  registrationStatus,
+  todayInSeoul,
+} from '@certihelp/core';
 import { getDb } from '@/lib/db';
 import { formatDateTime } from '@/lib/format';
 import { requireAdmin } from '@/lib/session';
 import { UserTable, type AdminUserRow } from './user-table';
+import { ScheduleAdmin, type AdminSession } from './schedule-admin';
 
 export const dynamic = 'force-dynamic';
 
-/** Admin area: totals and the account list. Shows counts only, never another user's exam contents. */
-export default async function AdminPage() {
+type Search = Record<string, string | string[] | undefined>;
+
+/**
+ * Admin area. Tabs: 사용자 (accounts; counts only, never another user's exam contents) and 자격증·일정 (certification
+ * catalog and exam sessions).
+ */
+export default async function AdminPage({ searchParams }: { searchParams: Promise<Search> }) {
   const me = await requireAdmin();
+  const sp = await searchParams;
+  const tab = (Array.isArray(sp.tab) ? sp.tab[0] : sp.tab) === 'schedules' ? 'schedules' : 'users';
+
+  const tabs = [
+    { key: 'users', label: '사용자', href: '/admin' },
+    { key: 'schedules', label: '자격증·일정', href: '/admin?tab=schedules' },
+  ] as const;
+
+  return (
+    <div className="space-y-8">
+      <h1 className="text-2xl font-bold">관리자</h1>
+
+      <nav aria-label="관리 탭" className="flex gap-1 border-b border-slate-200">
+        {tabs.map((t) => (
+          <Link
+            key={t.key}
+            href={t.href}
+            aria-current={tab === t.key ? 'page' : undefined}
+            className={`-mb-px whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium ${
+              tab === t.key ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            {t.label}
+          </Link>
+        ))}
+      </nav>
+
+      {tab === 'schedules' ? (
+        <SchedulesTab />
+      ) : (
+        <UsersTab currentUserId={me.id} />
+      )}
+    </div>
+  );
+}
+
+async function SchedulesTab() {
+  const db = await getDb();
+  const today = todayInSeoul();
+  const certs = await listCertifications(db);
+  const sessions = await listAllExamSessions(db);
+  const adminSessions: AdminSession[] = sessions.map((s) => ({
+    ...s,
+    regStatus: registrationStatus(s, today),
+  }));
+  return <ScheduleAdmin certs={certs} sessions={adminSessions} today={today} />;
+}
+
+async function UsersTab({ currentUserId }: { currentUserId: string }) {
   const users = await listUsersWithStats(await getDb());
   const rows: AdminUserRow[] = users.map((u) => ({ ...u, createdAt: formatDateTime(u.createdAt) }));
   const totals = {
@@ -25,9 +87,7 @@ export default async function AdminPage() {
   ];
 
   return (
-    <div className="space-y-8">
-      <h1 className="text-2xl font-bold">관리자</h1>
-
+    <>
       <section aria-label="요약" className="grid grid-cols-2 gap-4 md:grid-cols-4">
         {cards.map((card) => (
           <div key={card.key} className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
@@ -43,8 +103,8 @@ export default async function AdminPage() {
         <h2 id="users-heading" className="text-lg font-semibold">
           사용자
         </h2>
-        <UserTable users={rows} currentUserId={me.id} />
+        <UserTable users={rows} currentUserId={currentUserId} />
       </section>
-    </div>
+    </>
   );
 }

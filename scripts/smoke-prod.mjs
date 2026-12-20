@@ -203,7 +203,7 @@ try {
 
   // 4. Exam created through the home form.
   await step('시험 등록 (UI)', async () => {
-    await aPage.goto('/');
+    await aPage.goto('/study');
     await aPage.getByLabel('시험 이름').fill(examName);
     await aPage.getByLabel('과목 (쉼표로 구분)').fill('DB, OS');
     await aPage.getByLabel('제한시간(분)').fill('60');
@@ -410,7 +410,7 @@ try {
     await aPage.getByTestId('exam-delete-toggle').click();
     await aPage.getByTestId('exam-delete-confirm-input').fill(examName);
     await aPage.getByTestId('exam-delete-confirm').click();
-    await expect(aPage).toHaveURL(`${BASE_URL}/`);
+    await expect(aPage).toHaveURL(`${BASE_URL}/study`);
     state.examDeleted = true;
     const gone = await aPage.goto(examUrl);
     expect(gone?.status()).toBe(404);
@@ -436,7 +436,7 @@ try {
     const api = await state.throwawayCtx.request.get(`/api/attempts/1`);
     expect(api.status()).toBe(401);
     const page = await state.throwawayCtx.newPage();
-    await page.goto('/');
+    await page.goto('/study');
     await expect(page).toHaveURL(/\/sign-in/);
     await page.close();
   });
