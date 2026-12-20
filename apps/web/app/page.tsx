@@ -6,6 +6,7 @@ import {
   listGoals,
   listOpenForRegistration,
   listScheduled,
+  listSessionsInRange,
   todayInSeoul,
   type ScheduledSession,
 } from '@certihelp/core';
@@ -14,7 +15,7 @@ import { getCurrentUser } from '@/lib/session';
 import { getFavoriteCertIds } from '@/lib/favorites';
 import { toCalSession } from '@/lib/schedule-view';
 import { eventsOnDay } from '@/lib/calendar-events';
-import { monthKey, parseMonthParam } from '@/lib/calendar-grid';
+import { monthGridRange, monthKey, parseMonthParam } from '@/lib/calendar-grid';
 import { closingSoon } from '@/lib/calendar-grid';
 import { GoalCard, type GoalCardData } from './_components/goal-card';
 import { DISCLAIMER } from './_components/schedule-ui';
@@ -59,7 +60,9 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
 
   const goalCertIds = new Set(goals.map((g) => g.certId));
   const favSet = new Set(favIds);
-  const calSessions = all
+  // The calendar shows every session that touches the visible weeks, past ones included.
+  const gridRange = monthGridRange(year, month);
+  const calSessions = (await listSessionsInRange(db, today, gridRange.from, gridRange.to))
     .filter((s) => cal === 'all' || (cal === 'mine' ? goalCertIds.has(s.cert.id) : favSet.has(s.cert.id)))
     .map(toCalSession);
 

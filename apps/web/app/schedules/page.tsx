@@ -8,6 +8,7 @@ import {
   todayInSeoul,
   type RegStatus,
   type ScheduledSession,
+  listSessionsInRange,
 } from '@certihelp/core';
 import { getDb } from '@/lib/db';
 import { getCurrentUser } from '@/lib/session';
@@ -15,7 +16,7 @@ import { getFavoriteCertIds } from '@/lib/favorites';
 import { REG_STATUS_LABEL, extraRegLabel, formatDate, registrationPeriod, sessionLabel } from '@/lib/schedule-labels';
 import { dDayOf, registrationCountdown, toCalSession } from '@/lib/schedule-view';
 import { eventsOnDay } from '@/lib/calendar-events';
-import { monthKey, parseMonthParam, closingSoon } from '@/lib/calendar-grid';
+import { monthGridRange, monthKey, parseMonthParam, closingSoon } from '@/lib/calendar-grid';
 import { DISCLAIMER, RegBadge, SessionCard, SourceLine } from '../_components/schedule-ui';
 import { FavoriteButton } from '../_components/favorite-button';
 import { MonthCalendar, DayAgenda, queryString } from '../_components/month-calendar';
@@ -96,7 +97,9 @@ export default async function SchedulesPage({ searchParams }: { searchParams: Pr
   const selectedDay = dayParam && /^\d{4}-\d{2}-\d{2}$/.test(dayParam) ? dayParam : monthKey(year, month) === today.slice(0, 7) ? today : null;
   // "내 시험만" follows the certifications of the user's goals.
   const goalCertIds = new Set<number>((user ? await listGoals(db, user.id, today) : []).map((g) => g.certId));
-  const calSessions = all
+  // The calendar shows every session that touches the visible weeks, past ones included.
+  const gridRange = monthGridRange(year, month);
+  const calSessions = (await listSessionsInRange(db, today, gridRange.from, gridRange.to))
     .filter((s) => cal === 'all' || (cal === 'mine' ? goalCertIds.has(s.cert.id) : favSet.has(s.cert.id)))
     .map(toCalSession);
   const calQuery = { cal: cal === 'all' ? undefined : cal };

@@ -7,6 +7,7 @@ import {
   listOpenForRegistration,
   listScheduled,
   listSessionsForCert,
+  listSessionsInRange,
   listUpcoming,
   listUpcomingRegistration,
   updateExamSession,
@@ -117,5 +118,34 @@ describe('TC-CORE-22 exam sessions', () => {
     await createExamSession(db, sqldId, { ...base, round: 6, regStart: '2026-10-01', regEnd: '2026-10-10', examStart: '2026-12-12', examEnd: '2026-12-12', resultDate: '2027-01-05' }, TODAY);
     const open = await createExamSession(db, sqldId, { ...base, round: 7 }, TODAY);
     expect((await listUpcoming(db, TODAY, { certSlug: 'sqld' })).map((s) => s.id)).toEqual([open.id]);
+  });
+});
+
+describe('TC-CORE-22b sessions in a calendar range', () => {
+  beforeEach(async () => {
+    db = await createTestDb();
+    sqldId = (await getCertificationBySlug(db, 'sqld'))!.id;
+  });
+
+  it('includes past sessions whose dates touch the range and leaves out the others', async () => {
+    // Ended long before TODAY: listScheduled hides it, the calendar range must still show it.
+    await createExamSession(
+      db,
+      sqldId,
+      { ...base, year: 2026, round: 3, regStart: '2026-07-20', regEnd: '2026-07-23', examStart: '2026-08-07', examEnd: '2026-09-01', resultDate: '2026-09-09' },
+      TODAY,
+    );
+    await createExamSession(db, sqldId, base, TODAY);
+    expect((await listScheduled(db, TODAY)).map((s) => s.round)).toEqual([1]);
+
+    const sep = await listSessionsInRange(db, TODAY, '2026-08-30', '2026-10-03');
+    expect(sep.map((s) => s.round)).toEqual([3]);
+    expect(sep[0].regStatus).toBe('ended');
+    // Only the result date (2026-09-09) falls in a range that starts after the exam ended.
+    expect((await listSessionsInRange(db, TODAY, '2026-09-05', '2026-09-10')).map((s) => s.round)).toEqual([3]);
+    // Nothing of either session in October.
+    expect(await listSessionsInRange(db, TODAY, '2026-10-01', '2026-10-31')).toEqual([]);
+    // December holds the registration of round 1.
+    expect((await listSessionsInRange(db, TODAY, '2026-11-29', '2027-01-02')).map((s) => s.round)).toEqual([1]);
   });
 });

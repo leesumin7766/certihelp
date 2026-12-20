@@ -65,6 +65,12 @@ export function buildMonthGrid(year: number, month: number): MonthCell[][] {
 }
 
 /** Reads ?month=YYYY-MM. Anything else (or a month out of range) falls back to the month of `today`. */
+/** First and last date shown by buildMonthGrid (including the neighbouring months' cells). */
+export function monthGridRange(year: number, month: number): { from: string; to: string } {
+  const weeks = buildMonthGrid(year, month);
+  return { from: weeks[0][0].date, to: weeks[weeks.length - 1][6].date };
+}
+
 export function parseMonthParam(value: string | undefined, today: string): { year: number; month: number } {
   const m = value ? MONTH_KEY.exec(value) : null;
   if (m) {

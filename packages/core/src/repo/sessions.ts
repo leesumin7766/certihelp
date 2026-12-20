@@ -203,6 +203,36 @@ export async function listScheduled(db: Db, today: string, filters: ScheduleFilt
     .filter((s) => (!filters.regStatus || s.regStatus === filters.regStatus));
 }
 
+/**
+ * Sessions with any date (registration, exam or result) inside [from, to], for a month calendar. Unlike
+ * listScheduled it keeps past sessions, so earlier months still show what happened. Status is computed for `today`.
+ */
+export async function listSessionsInRange(db: Db, today: string, from: string, to: string): Promise<ScheduledSession[]> {
+  const rows = await all<ScheduledRow>(
+    db,
+    `SELECT s.*, c.slug AS c_slug, c.name AS c_name, c.category AS c_category, c.organizer AS c_organizer,
+            c.official_url AS c_official_url
+       FROM exam_sessions s JOIN certifications c ON c.id = s.cert_id
+      WHERE COALESCE(s.reg_start, s.exam_start) <= ?
+        AND MAX(s.exam_start, COALESCE(s.exam_end, ''), COALESCE(s.reg_end, ''), COALESCE(s.result_date, '')) >= ?
+      ORDER BY s.exam_start, s.id`,
+    to,
+    from,
+  );
+  return rows.map((r) => ({
+    ...toSession(r),
+    cert: {
+      id: r.cert_id,
+      slug: r.c_slug,
+      name: r.c_name,
+      category: r.c_category,
+      organizer: r.c_organizer,
+      officialUrl: r.c_official_url,
+    },
+    regStatus: registrationStatus(toSession(r), today),
+  }));
+}
+
 /** 지금 접수 중: registration open today, closing soonest first. */
 export async function listOpenForRegistration(db: Db, today: string): Promise<ScheduledSession[]> {
   const open = await listScheduled(db, today, { regStatus: 'open' });
