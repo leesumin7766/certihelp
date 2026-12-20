@@ -128,3 +128,19 @@ export async function getDashboardStats(db: Db, userId: string, today: string): 
     wrongByExam,
   };
 }
+
+/**
+ * The last time the user practised in each study space (the latest attempt's start, as a Seoul date). Spaces without any
+ * attempt are missing from the map.
+ */
+export async function lastActivityByExam(db: Db, userId: string): Promise<Map<number, string>> {
+  const rows = await all<{ exam_id: number; started_at: string }>(
+    db,
+    `SELECT a.exam_id, MAX(a.started_at) AS started_at
+       FROM attempts a JOIN exams e ON e.id = a.exam_id
+      WHERE e.user_id = ?
+      GROUP BY a.exam_id`,
+    userId,
+  );
+  return new Map(rows.map((r) => [Number(r.exam_id), seoulDateOf(r.started_at)]));
+}

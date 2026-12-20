@@ -44,9 +44,8 @@ test.describe('TC-DASH-05 schedule filters', () => {
       await expect(page.getByTestId('schedule-table').getByRole('columnheader', { name: head, exact: true })).toBeVisible();
     }
 
-    // 접수 상태 = 접수 중: the SQLD session is there, the upcoming ADsP session is not.
-    await page.getByLabel('접수 상태').selectOption('open');
-    await page.getByRole('button', { name: '필터 적용' }).click();
+    // 접수 상태 chip = 접수 중: the SQLD session is there, the upcoming ADsP session is not.
+    await page.getByRole('group', { name: '접수 상태' }).getByRole('link', { name: '접수 중', exact: true }).click();
     await expect(page).toHaveURL(/status=open/);
     await expect(page.locator(`a[href="${sqldUrl}"]`).first()).toBeVisible();
     await expect(page.locator(`a[href="${adspUrl}"]`)).toHaveCount(0);
@@ -54,10 +53,9 @@ test.describe('TC-DASH-05 schedule filters', () => {
     await expect(statuses.first()).toHaveText('접수 중');
     for (const s of await statuses.all()) await expect(s).toHaveText('접수 중');
 
-    // 자격증 = ADsP and 접수 상태 = 접수 예정: exactly the ADsP session.
-    await page.getByLabel('접수 상태').selectOption('upcoming');
-    await page.getByLabel('자격증').selectOption({ label: 'ADsP (데이터분석 준전문가)' });
-    await page.getByRole('button', { name: '필터 적용' }).click();
+    // 접수 예정 chip + 자격증 chip ADsP: exactly the ADsP session.
+    await page.getByRole('group', { name: '접수 상태' }).getByRole('link', { name: '접수 예정', exact: true }).click();
+    await page.getByRole('group', { name: '자격증' }).getByRole('link', { name: 'ADsP (데이터분석 준전문가)', exact: true }).click();
     await expect(page).toHaveURL(/status=upcoming/);
     await expect(page).toHaveURL(/cert=adsp/);
     await expect(page.locator(`a[href="${adspUrl}"]`).first()).toBeVisible();
@@ -65,9 +63,15 @@ test.describe('TC-DASH-05 schedule filters', () => {
     await expect(rows.filter({ hasNotText: 'ADsP' })).toHaveCount(0);
     await expect(page.getByTestId('schedule-count')).toContainText('건');
 
+    // The search box narrows by certification name.
+    await page.getByRole('searchbox').fill('SQLD');
+    await page.getByRole('searchbox').press('Enter');
+    await expect(page).toHaveURL(/q=SQLD/);
+    await expect(page.getByTestId('schedule-count')).toContainText('0건');
+
     // 초기화 returns to the full list.
-    await page.getByRole('link', { name: '초기화' }).click();
-    await expect(page).toHaveURL(/\/schedules$/);
+    await page.getByRole('link', { name: '필터 초기화' }).click();
+    await expect(page).toHaveURL(/\/schedules\?view=list$/);
     await expect(page.locator(`a[href="${sqldUrl}"]`).first()).toBeVisible();
     await expect(page.locator(`a[href="${adspUrl}"]`).first()).toBeVisible();
   });

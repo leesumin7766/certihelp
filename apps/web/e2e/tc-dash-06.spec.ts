@@ -18,11 +18,20 @@ async function linesOf(locator: ReturnType<import('@playwright/test').Page['loca
 test.describe('TC-DASH-06 390px layout', () => {
   test('nav links stay on one line and dashboard headings wrap by word, with no horizontal scrolling', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: '이렇게 사용하세요' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '이번 달 일정' })).toBeVisible();
 
-    const navLinks = page.locator('nav[aria-label="주 메뉴"] a');
-    expect(await navLinks.count()).toBeGreaterThan(3);
-    for (const lines of await linesOf(navLinks)) expect(lines).toBeLessThanOrEqual(1.5);
+    // Phones use the bottom tab bar: five labelled items, each on one line.
+    const tabLinks = page.locator('nav[aria-label="하단 메뉴"] > ul > li > a');
+    expect(await tabLinks.count()).toBe(4); // 홈, 일정, 내 학습, 안내 (더보기 is a menu)
+    // Each label is one line of text (the icon sits above it, so the box height alone says nothing about wrapping).
+    const labelLines = await tabLinks.evaluateAll((els) =>
+      els.map((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el.lastChild as Node);
+        return new Set(Array.from(range.getClientRects()).map((r) => Math.round(r.top))).size;
+      }),
+    );
+    for (const lines of labelLines) expect(lines).toBeLessThanOrEqual(1);
 
     const headings = page.locator('main h2, main h3');
     const headingLines = await linesOf(headings);

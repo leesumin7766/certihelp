@@ -16,7 +16,7 @@ test.describe('TC-AUTH-04', () => {
     // A visitor reads the page before clicking: let the nav links (which prefetch "/" while signed out) settle.
     await page.waitForLoadState('networkidle');
 
-    await page.getByRole('navigation', { name: '주 메뉴' }).getByRole('link', { name: '회원가입', exact: true }).click();
+    await page.locator('header').getByRole('link', { name: '회원가입', exact: true }).click();
     // The nav's 회원가입 link carries no next, so sign-up ends on the dashboard (the default next).
     await expect(page).toHaveURL(/\/sign-up$/);
     await page.waitForLoadState('networkidle');

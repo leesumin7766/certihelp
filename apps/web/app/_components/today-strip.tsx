@@ -1,0 +1,275 @@
+import Link from 'next/link';
+import { BellRing, CalendarRange, CheckCircle2, Target } from 'lucide-react';
+import type { GoalView, ScheduledSession } from '@certihelp/core';
+import { dailyQuota, diffDays } from '@/lib/calendar-grid';
+import { formatDate, sessionLabel } from '@/lib/schedule-labels';
+import { dDayOf, registrationCountdown } from '@/lib/schedule-view';
+import { EVENT_STYLE } from '@/lib/event-style';
+import { buttonClass, FOCUS_RING } from './ui';
+
+/** Progress ring: an SVG circle with the percentage written in it, so the value is also text. */
+export function ProgressRing({ value, label }: { value: number; label: string }) {
+  const pct = Math.max(0, Math.min(100, Math.round(value)));
+  const r = 20;
+  const c = 2 * Math.PI * r;
+  return (
+    <span className="relative inline-flex h-14 w-14 shrink-0 items-center justify-center" role="img" aria-label={`${label} ${pct}%`}>
+      <svg viewBox="0 0 48 48" className="h-14 w-14 -rotate-90" aria-hidden="true">
+        <circle cx="24" cy="24" r={r} fill="none" strokeWidth="5" className="stroke-slate-200" />
+        <circle
+          cx="24"
+          cy="24"
+          r={r}
+          fill="none"
+          strokeWidth="5"
+          strokeLinecap="round"
+          className="stroke-indigo-600"
+          strokeDasharray={c}
+          strokeDashoffset={c * (1 - pct / 100)}
+        />
+      </svg>
+      <span className="t-num absolute text-[12px] text-slate-900">{pct}%</span>
+    </span>
+  );
+}
+
+const CARD = 'flex min-h-[168px] min-w-[15.5rem] snap-start flex-col gap-3 rounded-2xl border p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] md:min-w-0';
+const TITLE = 'flex items-center gap-1.5 text-[13px] font-semibold text-slate-600';
+
+/**
+ * The strip at the top of the home page. Signed in: my nearest goal (D-day and practice progress), registrations
+ * closing within three days, today's question quota, and wrong answers to review. Signed out: the next open registration.
+ * A horizontal scroller on phones, a row of cards on wide screens.
+ */
+export function TodayStrip({
+  today,
+  signedIn,
+  goals,
+  openSessions,
+  closingSessions,
+  wrongCount,
+  wrongExamId,
+}: {
+  today: string;
+  signedIn: boolean;
+  goals: GoalView[];
+  openSessions: ScheduledSession[];
+  closingSessions: ScheduledSession[];
+  wrongCount: number;
+  wrongExamId: number | null;
+}) {
+  if (!signedIn) {
+    const next = openSessions[0] ?? null;
+    return (
+      <div data-testid="today-strip" className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1 md:mx-0 md:grid md:grid-cols-2 md:gap-4 md:overflow-visible md:px-0">
+        <section aria-labelledby="strip-next-open" className={`${CARD} border-emerald-200 bg-white`} data-testid="strip-open">
+          <p className={TITLE}>
+            <span className={`h-2 w-2 rounded-full ${EVENT_STYLE.reg.dot}`} aria-hidden="true" />
+            <span id="strip-next-open">지금 접수 중인 시험</span>
+          </p>
+          {next ? (
+            <>
+              <p className="t-section text-slate-900">{next.cert.name}</p>
+              <p className="t-meta">{sessionLabel(next)} · 접수 {formatDate(next.regEnd)}까지</p>
+              <p className="t-num text-[15px] text-emerald-700">{registrationCountdown(next, today) ?? '접수 중'}</p>
+              <div className="mt-auto flex flex-wrap gap-2 pt-1">
+                <Link href={`/certs/${next.cert.slug}?session=${next.id}#prepare`} className={buttonClass('primary', 'sm')}>
+                  이 시험 준비하기
+                </Link>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="t-body text-slate-700">현재 접수 중인 시험이 없습니다.</p>
+              <p className="t-meta">공식 공고가 확인되면 일정이 등록됩니다.</p>
+              <div className="mt-auto pt-1">
+                <Link href="/schedules" className={buttonClass('secondary', 'sm')}>
+                  시험 일정 보기
+                </Link>
+              </div>
+            </>
+          )}
+        </section>
+        <section aria-labelledby="strip-start" className={`${CARD} border-slate-200 bg-white`}>
+          <p className={TITLE}>
+            <CalendarRange aria-hidden="true" className="h-4 w-4" />
+            <span id="strip-start">처음이라면</span>
+          </p>
+          <p className="t-section text-slate-900">회원가입하면 목표 시험과 D-day를 저장할 수 있어요</p>
+          <p className="t-meta">관심 자격증, 학습 기록, 캘린더 구독도 함께 쓸 수 있습니다.</p>
+          <div className="mt-auto flex flex-wrap gap-2 pt-1">
+            <Link href="/sign-up" className={buttonClass('primary', 'sm')}>
+              회원가입
+            </Link>
+            <Link href="/schedules" className={buttonClass('secondary', 'sm')}>
+              일정 보기
+            </Link>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
+  const goal = goals.find((g) => g.daysLeft >= 0) ?? goals[0] ?? null;
+  const questionCount = goal?.exam?.questionCount ?? 0;
+  const answered = goal?.answeredCount ?? 0;
+  const remaining = Math.max(0, questionCount - answered);
+  const quota = goal && goal.exam ? dailyQuota(remaining, goal.daysLeft) : 0;
+  const progress = questionCount > 0 ? (answered / questionCount) * 100 : 0;
+
+  return (
+    <div data-testid="today-strip" className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1 md:mx-0 md:grid md:grid-cols-2 md:gap-4 md:overflow-visible md:px-0 xl:grid-cols-4">
+      {/* (a) nearest goal */}
+      <section aria-labelledby="strip-goal" className={`${CARD} border-slate-200 bg-white`} data-testid="strip-goal">
+        <p className={TITLE}>
+          <Target aria-hidden="true" className="h-4 w-4 text-indigo-600" />
+          <span id="strip-goal">내 목표 시험</span>
+        </p>
+        {goal ? (
+          <div className="flex items-center gap-4">
+            <div className="min-w-0 flex-1">
+              <p className="t-num text-[34px] leading-none text-indigo-700" data-testid="strip-goal-dday">
+                {dDayOf(goal.targetDate, today)}
+              </p>
+              <p className="t-body mt-2 truncate font-semibold text-slate-900">{goal.cert.name}</p>
+              <p className="t-meta">
+                {goal.session ? sessionLabel(goal.session) : '목표 날짜'} · {formatDate(goal.targetDate)}
+              </p>
+            </div>
+            <ProgressRing value={progress} label="문제 풀이 진행률" />
+          </div>
+        ) : (
+          <p className="t-body text-slate-700">아직 목표 시험이 없습니다.</p>
+        )}
+        <div className="mt-auto pt-1">
+          {goal ? (
+            goal.examId !== null ? (
+              <Link href={`/exams/${goal.examId}`} className={buttonClass('secondary', 'sm')}>
+                학습 공간 열기
+              </Link>
+            ) : (
+              <Link href="/schedules" className={buttonClass('secondary', 'sm')}>
+                시험 일정 보기
+              </Link>
+            )
+          ) : (
+            <Link href="/schedules" className={buttonClass('primary', 'sm')}>
+              시험 일정에서 고르기
+            </Link>
+          )}
+        </div>
+      </section>
+
+      {/* (b) closing soon */}
+      <section
+        aria-labelledby="strip-closing"
+        className={`${CARD} ${closingSessions.length > 0 ? 'border-rose-200 bg-rose-50/60' : 'border-slate-200 bg-white'}`}
+        data-testid="strip-closing"
+      >
+        <p className={`${TITLE} ${closingSessions.length > 0 ? 'text-rose-700' : ''}`}>
+          <BellRing aria-hidden="true" className="h-4 w-4" />
+          <span id="strip-closing">마감 임박</span>
+        </p>
+        {closingSessions.length > 0 ? (
+          <ul className="space-y-2">
+            {closingSessions.slice(0, 2).map((s) => (
+              <li key={s.id} className="flex items-baseline justify-between gap-2">
+                <span className="min-w-0 truncate text-[15px] font-medium text-slate-900">{s.cert.name}</span>
+                <span className="t-num shrink-0 whitespace-nowrap text-[14px] text-rose-700">
+                  {diffDays(today, s.regEnd!) === 0 ? '오늘 마감' : `D-${diffDays(today, s.regEnd!)} 마감`}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="t-body text-slate-700">3일 안에 마감되는 접수가 없어요.</p>
+        )}
+        <div className="mt-auto pt-1">
+          <Link href="/schedules?status=open" className={buttonClass(closingSessions.length > 0 ? 'primary' : 'secondary', 'sm', closingSessions.length > 0 ? '!bg-rose-600 hover:!bg-rose-700' : '')}>
+            접수 중 시험 보기
+          </Link>
+        </div>
+      </section>
+
+      {/* (c) today's quota */}
+      <section aria-labelledby="strip-today" className={`${CARD} border-slate-200 bg-white`} data-testid="strip-today">
+        <p className={TITLE}>
+          <CheckCircle2 aria-hidden="true" className="h-4 w-4 text-emerald-600" />
+          <span id="strip-today">오늘 할 일</span>
+        </p>
+        {goal && goal.exam ? (
+          questionCount === 0 ? (
+            <>
+              <p className="t-body text-slate-800">학습 공간에 문제를 추가하면 하루 분량을 알려 드려요.</p>
+              <div className="mt-auto pt-1">
+                <Link href={`/exams/${goal.examId}`} className={buttonClass('primary', 'sm')}>
+                  문제 추가하러 가기
+                </Link>
+              </div>
+            </>
+          ) : remaining > 0 ? (
+            <>
+              <p className="text-[15px] text-slate-800">
+                오늘 <span className="t-num text-[22px] text-slate-900" data-testid="strip-quota">{quota}문제</span> 풀기
+              </p>
+              <p className="t-meta">
+                남은 문제 {remaining}개 · 시험까지 {Math.max(goal.daysLeft, 0)}일
+              </p>
+              <div className="mt-auto pt-1">
+                <Link href={`/exams/${goal.examId}/solve?mode=practice`} className={buttonClass('primary', 'sm')}>
+                  연습 시작하기
+                </Link>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="t-body text-slate-800">준비한 문제를 모두 풀었어요.</p>
+              <p className="t-meta">모의고사로 실력을 확인해 보세요.</p>
+              <div className="mt-auto pt-1">
+                <Link href={`/exams/${goal.examId}/solve?mode=mock`} className={buttonClass('secondary', 'sm')}>
+                  모의고사 보기
+                </Link>
+              </div>
+            </>
+          )
+        ) : (
+          <>
+            <p className="t-body text-slate-700">목표 시험을 등록하면 하루 풀 문제 수를 알려 드려요.</p>
+            <div className="mt-auto pt-1">
+              <Link href="/study" className={buttonClass('secondary', 'sm')}>
+                내 학습 공간
+              </Link>
+            </div>
+          </>
+        )}
+      </section>
+
+      {/* (d) wrong answers */}
+      <section aria-labelledby="strip-wrong" className={`${CARD} border-slate-200 bg-white`} data-testid="strip-wrong">
+        <p className={TITLE}>
+          <span id="strip-wrong">오답노트</span>
+        </p>
+        {wrongCount > 0 ? (
+          <>
+            <p className="text-[15px] text-slate-800">
+              <span className="t-num text-[22px] text-slate-900">{wrongCount}개</span> 다시 풀면 실력이 올라요
+            </p>
+            <div className="mt-auto pt-1">
+              {wrongExamId !== null ? (
+                <Link href={`/exams/${wrongExamId}/wrong`} className={buttonClass('primary', 'sm')}>
+                  오답 다시 풀기
+                </Link>
+              ) : null}
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="t-body text-slate-700">지금은 남은 오답이 없습니다.</p>
+            <p className="t-meta">틀린 문제는 자동으로 여기에 모여요.</p>
+          </>
+        )}
+      </section>
+    </div>
+  );
+}
+

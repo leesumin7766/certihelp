@@ -232,7 +232,27 @@ const MIGRATIONS: Migration[] = [
     await t.execute('CREATE INDEX IF NOT EXISTS idx_exams_cert ON exams(cert_id)');
     await seedCertifications(t, new Date().toISOString());
   },
+  // v8: favorites (관심 자격증) and the personal calendar feed token (/api/calendar/me.ics). Both rows belong to a user
+  // and are removed with the account (deleteUserData). The token is random per user; regenerating it replaces the row.
+  async (t) => {
+    await t.executeMultiple(V8_SQL);
+  },
 ];
+
+const V8_SQL = `
+  CREATE TABLE IF NOT EXISTS user_favorites (
+    user_id    TEXT NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
+    cert_id    INTEGER NOT NULL REFERENCES certifications(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, cert_id)
+  );
+
+  CREATE TABLE IF NOT EXISTS user_calendar_tokens (
+    user_id    TEXT PRIMARY KEY REFERENCES "user"(id) ON DELETE CASCADE,
+    token      TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL
+  );
+`;
 
 const V7_SQL = `
   CREATE TABLE IF NOT EXISTS certifications (

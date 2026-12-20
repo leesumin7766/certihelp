@@ -1,7 +1,8 @@
 // Server-side presentation helpers for schedules and goals (they need the core date functions). Pure, so they are
 // unit-tested. Client components import lib/schedule-labels.ts instead.
 import { daysBetween, formatDDay, type ScheduledSession } from '@certihelp/core';
-import { formatDate } from './schedule-labels';
+import { formatDate, sessionLabel } from './schedule-labels';
+import { DAY_EVENT_LABEL, type CalSession, type DayEventKind } from './calendar-events';
 
 export {
   REG_STATUS_LABEL,
@@ -41,4 +42,42 @@ export function announcementUrl(s: Pick<ScheduledSession, 'sourceUrl'> & { cert:
 /** "최종 확인 2026.12.20", or a note that no date was recorded. */
 export function checkedLabel(checkedAt: string | null): string {
   return checkedAt ? `최종 확인 ${formatDate(checkedAt)}` : '최종 확인일 미기록';
+}
+
+// ---- Calendar and agenda helpers (server side) ----
+
+/** The fields the calendar needs, from a scheduled session. */
+export function toCalSession(s: ScheduledSession): CalSession {
+  return {
+    id: s.id,
+    certId: s.cert.id,
+    certSlug: s.cert.slug,
+    certName: s.cert.name,
+    roundLabel: sessionLabel(s),
+    regStart: s.regStart,
+    regEnd: s.regEnd,
+    examStart: s.examStart,
+    resultDate: s.resultDate,
+  };
+}
+
+/** The next dated event of a session on or after `today`: 접수 시작/마감, 시험일 or 합격 발표. Null when all have passed. */
+export function nextEvent(
+  s: Pick<ScheduledSession, 'regStart' | 'regEnd' | 'examStart' | 'resultDate'>,
+  today: string,
+): { kind: DayEventKind; label: string; date: string } | null {
+  const candidates: { kind: DayEventKind; date: string | null }[] = [
+    { kind: 'reg-start', date: s.regStart },
+    { kind: 'reg-end', date: s.regEnd },
+    { kind: 'exam', date: s.examStart },
+    { kind: 'result', date: s.resultDate },
+  ];
+  const next = candidates
+    .filter((c): c is { kind: DayEventKind; date: string } => c.date !== null && c.date >= today)
+    .sort((a, b) => a.date.localeCompare(b.date) || kindOrder(a.kind) - kindOrder(b.kind))[0];
+  return next ? { kind: next.kind, label: DAY_EVENT_LABEL[next.kind], date: next.date } : null;
+}
+
+function kindOrder(k: DayEventKind): number {
+  return { 'reg-start': 0, 'reg-end': 1, exam: 2, result: 3 }[k];
 }

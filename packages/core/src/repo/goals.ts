@@ -37,6 +37,8 @@ export interface GoalView extends Goal {
   /** Days from `today` to targetDate (negative once the date has passed). */
   daysLeft: number;
   exam: { name: string; questionCount: number } | null;
+  /** Distinct questions of the linked study space answered at least once (0 without a study space). */
+  answeredCount: number;
 }
 
 /**
@@ -111,6 +113,7 @@ interface GoalViewRow extends GoalRow {
   s_exam_start: string | null;
   e_name: string | null;
   question_count: number | null;
+  answered_count: number | null;
 }
 
 /** The user's goals, nearest target date first. Owner-scoped. */
@@ -120,7 +123,9 @@ export async function listGoals(db: Db, userId: string, today: string): Promise<
     `SELECT g.*, c.slug AS c_slug, c.name AS c_name, c.id AS c_cert_id,
             s.year AS s_year, s.round AS s_round, s.stage AS s_stage, s.exam_start AS s_exam_start,
             e.name AS e_name,
-            (SELECT COUNT(*) FROM questions q WHERE q.exam_id = g.exam_id) AS question_count
+            (SELECT COUNT(*) FROM questions q WHERE q.exam_id = g.exam_id) AS question_count,
+            (SELECT COUNT(DISTINCT aa.question_id) FROM attempt_answers aa
+               JOIN attempts a ON a.id = aa.attempt_id WHERE a.exam_id = g.exam_id) AS answered_count
        FROM user_goals g
        JOIN certifications c ON c.id = g.cert_id
        LEFT JOIN exam_sessions s ON s.id = g.session_id
@@ -138,6 +143,7 @@ export async function listGoals(db: Db, userId: string, today: string): Promise<
         : { year: r.s_year, round: r.s_round!, stage: r.s_stage as ExamSession['stage'], examStart: r.s_exam_start! },
     daysLeft: daysBetween(today, r.target_date),
     exam: r.exam_id === null || r.e_name === null ? null : { name: r.e_name, questionCount: Number(r.question_count ?? 0) },
+    answeredCount: Number(r.answered_count ?? 0),
   }));
 }
 

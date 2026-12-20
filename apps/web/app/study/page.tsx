@@ -1,8 +1,20 @@
 import Link from 'next/link';
-import { countBySubject, listCertifications, listExams } from '@certihelp/core';
+import { BookOpen, ClipboardList, Timer, Target } from 'lucide-react';
+import {
+  countBySubject,
+  getDashboardStats,
+  lastActivityByExam,
+  listCertifications,
+  listExams,
+  listGoals,
+  todayInSeoul,
+} from '@certihelp/core';
 import { getDb } from '@/lib/db';
 import { requireUser } from '@/lib/session';
+import { formatDate } from '@/lib/schedule-labels';
+import { dDayOf } from '@/lib/schedule-view';
 import { ExamCreateForm } from '../exam-create-form';
+import { Badge, buttonClass, Card, EmptyState, FOCUS_RING } from '../_components/ui';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,64 +24,134 @@ export const metadata = { title: '내 학습 공간 · CertiHelp' };
 export default async function StudyPage() {
   const user = await requireUser();
   const userId = user.id;
+  const today = todayInSeoul();
   const db = await getDb();
-  const certs = new Map((await listCertifications(db)).map((c) => [c.id, c.name]));
-  const exams = await Promise.all(
-    (await listExams(db, userId)).map(async (exam) => ({
+  const [certs, exams, goals, lastByExam, stats] = await Promise.all([
+    listCertifications(db),
+    listExams(db, userId),
+    listGoals(db, userId, today),
+    lastActivityByExam(db, userId),
+    getDashboardStats(db, userId, today),
+  ]);
+  const certName = new Map(certs.map((c) => [c.id, c.name]));
+  const goalByExam = new Map(goals.filter((g) => g.examId !== null).map((g) => [g.examId!, g]));
+  const wrongByExam = new Map(stats.wrongByExam.map((w) => [w.examId, w.count]));
+  const cards = await Promise.all(
+    exams.map(async (exam) => ({
       ...exam,
       questionCount: (await countBySubject(db, userId, exam.id)).reduce((sum, r) => sum + r.count, 0),
     })),
   );
 
   return (
-    <div className="grid gap-8 md:grid-cols-[1fr_20rem]">
-      <section aria-labelledby="exam-list-heading" className="space-y-4">
-        <div>
-          <h1 id="exam-list-heading" className="text-2xl font-bold">
+    <div className="grid gap-8 lg:grid-cols-[1fr_20rem] lg:items-start">
+      <section aria-labelledby="exam-list-heading" className="min-w-0 space-y-5">
+        <header className="space-y-1">
+          <h1 id="exam-list-heading" className="t-page text-slate-900">
             내 학습 공간
           </h1>
-          <p className="mt-1 text-sm text-slate-600">
+          <p className="t-body text-slate-600">
             문제은행과 모의고사, 오답노트가 모이는 곳입니다.{' '}
-            <Link href="/schedules" className="text-indigo-700 hover:underline">
+            <Link href="/schedules" className={`rounded text-indigo-700 hover:underline ${FOCUS_RING}`}>
               시험 일정에서 목표 시험을 고르면
             </Link>{' '}
             과목과 시험 시간이 채워진 학습 공간이 만들어집니다.
           </p>
-        </div>
-        {exams.length === 0 ? (
-          <p className="rounded-lg border border-dashed border-slate-300 bg-white p-6 text-slate-600">
-            아직 학습 공간이 없습니다. 시험 일정에서 목표 시험을 등록하거나, 오른쪽에서 직접 만들어 보세요.
-          </p>
+        </header>
+
+        {cards.length === 0 ? (
+          <EmptyState
+            title="아직 학습 공간이 없습니다."
+            description="시험 일정에서 목표 시험을 등록하거나, 오른쪽에서 직접 만들어 보세요."
+            action={
+              <Link href="/schedules" className={buttonClass('primary', 'sm')}>
+                시험 일정 보기
+              </Link>
+            }
+          />
         ) : (
-          <ul className="grid gap-4 sm:grid-cols-2">
-            {exams.map((exam) => (
-              <li key={exam.id}>
-                <Link
-                  href={`/exams/${exam.id}`}
-                  data-testid="exam-card"
-                  className="block h-full rounded-lg border border-slate-200 bg-white p-5 shadow-sm transition hover:border-indigo-300 hover:shadow"
-                >
-                  <h2 className="text-lg font-semibold text-slate-900">{exam.name}</h2>
-                  {exam.certId !== null && certs.has(exam.certId) && (
-                    <p className="mt-1 text-xs font-medium text-indigo-700">연결된 자격증: {certs.get(exam.certId)}</p>
-                  )}
-                  <p className="mt-2 text-sm text-slate-600">
-                    과목: {exam.subjects.length > 0 ? exam.subjects.join(', ') : '미지정'}
-                  </p>
-                  <p className="mt-1 text-sm text-slate-600">
-                    문제 수: <span className="font-medium text-slate-900">{exam.questionCount}</span>개 · 제한시간{' '}
-                    {exam.timeLimitMin}분 · 합격 {exam.passScore}점
-                  </p>
-                </Link>
-              </li>
-            ))}
+          <ul className="grid gap-4 md:grid-cols-2">
+            {cards.map((exam) => {
+              const goal = goalByExam.get(exam.id);
+              const wrong = wrongByExam.get(exam.id) ?? 0;
+              const last = lastByExam.get(exam.id);
+              return (
+                <li key={exam.id}>
+                  <Card as="article" className="flex h-full flex-col gap-3 break-keep" data-testid="exam-card">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <h2 className="t-section text-slate-900">
+                          <Link href={`/exams/${exam.id}`} data-testid="exam-card-link" className={`rounded hover:underline ${FOCUS_RING}`}>
+                            {exam.name}
+                          </Link>
+                        </h2>
+                        {exam.certId !== null && certName.has(exam.certId) && (
+                          <p className="mt-1">
+                            <Badge tone="indigo">{certName.get(exam.certId)}</Badge>
+                          </p>
+                        )}
+                      </div>
+                      {goal && (
+                        <span className="flex shrink-0 flex-col items-end">
+                          <span className="t-num text-[22px] leading-6 text-indigo-700" data-testid="study-dday">
+                            {dDayOf(goal.targetDate, today)}
+                          </span>
+                          <span className="t-meta whitespace-nowrap">목표 {formatDate(goal.targetDate)}</span>
+                        </span>
+                      )}
+                    </div>
+                    <dl className="grid grid-cols-3 gap-2 text-center">
+                      <div className="rounded-xl bg-slate-50 p-2.5">
+                        <dt className="t-meta">문제</dt>
+                        <dd className="t-num text-[17px] text-slate-900">{exam.questionCount}개</dd>
+                      </div>
+                      <div className="rounded-xl bg-slate-50 p-2.5">
+                        <dt className="t-meta">오답</dt>
+                        <dd className="t-num text-[17px] text-slate-900">{wrong}개</dd>
+                      </div>
+                      <div className="rounded-xl bg-slate-50 p-2.5">
+                        <dt className="t-meta">최근 연습</dt>
+                        <dd className="t-num text-[13px] text-slate-900">{last ? formatDate(last) : '없음'}</dd>
+                      </div>
+                    </dl>
+                    <p className="t-meta">
+                      과목: {exam.subjects.length > 0 ? exam.subjects.join(', ') : '미지정'} · 제한시간 {exam.timeLimitMin}분 · 합격 {exam.passScore}점
+                    </p>
+                    <div className="mt-auto flex flex-wrap gap-2 pt-1">
+                      <Link href={`/exams/${exam.id}/solve?mode=practice`} className={buttonClass('primary', 'sm')}>
+                        <BookOpen aria-hidden="true" className="h-3.5 w-3.5" />
+                        연습
+                      </Link>
+                      <Link href={`/exams/${exam.id}/solve?mode=mock`} className={buttonClass('secondary', 'sm')}>
+                        <Timer aria-hidden="true" className="h-3.5 w-3.5" />
+                        모의고사
+                      </Link>
+                      {wrong > 0 && (
+                        <Link href={`/exams/${exam.id}/wrong`} className={buttonClass('ghost', 'sm')}>
+                          <ClipboardList aria-hidden="true" className="h-3.5 w-3.5" />
+                          오답 다시 풀기
+                        </Link>
+                      )}
+                    </div>
+                  </Card>
+                </li>
+              );
+            })}
           </ul>
+        )}
+
+        {goals.length > 0 && (
+          <p className="t-meta flex items-center gap-1.5">
+            <Target aria-hidden="true" className="h-3.5 w-3.5" />
+            목표 시험 {goals.length}개가 연결되어 있습니다. 홈 화면에서 D-day를 확인하세요.
+          </p>
         )}
       </section>
 
-      <aside aria-labelledby="create-exam-heading">
+      <aside aria-labelledby="create-exam-heading" className="min-w-0 lg:sticky lg:top-24">
         <ExamCreateForm />
       </aside>
     </div>
   );
 }
+

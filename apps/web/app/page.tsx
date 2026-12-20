@@ -1,42 +1,74 @@
 import Link from 'next/link';
+import { BookOpen, Bot, CalendarDays, CircleHelp, ClipboardList, Settings } from 'lucide-react';
 import {
   getDashboardStats,
+  listFavoriteCertIds,
   listGoals,
   listOpenForRegistration,
-  listUpcomingRegistration,
+  listScheduled,
   todayInSeoul,
   type ScheduledSession,
 } from '@certihelp/core';
 import { getDb } from '@/lib/db';
 import { getCurrentUser } from '@/lib/session';
-import { dDayOf } from '@/lib/schedule-view';
+import { getFavoriteCertIds } from '@/lib/favorites';
+import { toCalSession } from '@/lib/schedule-view';
+import { eventsOnDay } from '@/lib/calendar-events';
+import { monthKey, parseMonthParam } from '@/lib/calendar-grid';
+import { closingSoon } from '@/lib/calendar-grid';
 import { GoalCard, type GoalCardData } from './_components/goal-card';
-import { DISCLAIMER, SessionCard } from './_components/schedule-ui';
+import { DISCLAIMER } from './_components/schedule-ui';
 import { StatsPanel } from './_components/stats-panel';
+import { TodayStrip } from './_components/today-strip';
+import { MonthCalendar, DayAgenda, queryString } from './_components/month-calendar';
+import { AgendaList } from './_components/agenda-list';
+import { OnboardingCard } from './_components/onboarding-card';
+import { Card, LinkButton, SectionHeader, Tabs, EmptyState, FOCUS_RING } from './_components/ui';
+import { dDayOf } from '@/lib/schedule-view';
 
 export const dynamic = 'force-dynamic';
 
-/** Cards shown per section on the dashboard; the schedule page lists the rest. */
-const SECTION_LIMIT = 6;
+export const metadata = { title: 'CertiHelp · 대시보드' };
 
-const EMPTY_SCHEDULE_HINT = '공식 공고가 확인되면 일정이 등록됩니다.';
+type Search = Record<string, string | string[] | undefined>;
+const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+const CAL_FILTERS = ['all', 'mine', 'fav'] as const;
+type CalFilter = (typeof CAL_FILTERS)[number];
 
-const LINK_BUTTON =
-  'inline-flex items-center justify-center rounded-md px-4 py-2 text-sm font-medium whitespace-nowrap';
-const PRIMARY = `${LINK_BUTTON} bg-indigo-600 text-white hover:bg-indigo-700`;
-const SECONDARY = `${LINK_BUTTON} border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`;
+/** Agenda cards on the home page; the schedule page lists the rest. */
+const AGENDA_LIMIT = 8;
 
-/** The public dashboard. Schedule sections are visible to everyone; the personal sections appear when signed in. */
-export default async function DashboardPage() {
+/** The home page: today strip, this month's calendar, what is coming, my stats and goals, and the feature shortcuts. */
+export default async function DashboardPage({ searchParams }: { searchParams: Promise<Search> }) {
+  const sp = await searchParams;
   const today = todayInSeoul();
   const user = await getCurrentUser();
   const db = await getDb();
-  const [open, soon, goals, stats] = await Promise.all([
+  const [all, open, goals, stats, favIds] = await Promise.all([
+    listScheduled(db, today),
     listOpenForRegistration(db, today),
-    listUpcomingRegistration(db, today, 30),
     user ? listGoals(db, user.id, today) : Promise.resolve([]),
     user ? getDashboardStats(db, user.id, today) : Promise.resolve(null),
+    getFavoriteCertIds(user),
   ]);
+
+  const { year, month } = parseMonthParam(first(sp.month), today);
+  const cal: CalFilter = CAL_FILTERS.includes(first(sp.cal) as CalFilter) ? (first(sp.cal) as CalFilter) : 'all';
+  const dayParam = first(sp.day);
+  const selectedDay = dayParam && /^\d{4}-\d{2}-\d{2}$/.test(dayParam) ? dayParam : monthKey(year, month) === today.slice(0, 7) ? today : null;
+
+  const goalCertIds = new Set(goals.map((g) => g.certId));
+  const favSet = new Set(favIds);
+  const calSessions = all
+    .filter((s) => cal === 'all' || (cal === 'mine' ? goalCertIds.has(s.cert.id) : favSet.has(s.cert.id)))
+    .map(toCalSession);
+
+  // Registrations closing within three days among the certifications the user follows.
+  const followed = new Set([...goalCertIds, ...favSet]);
+  const closing = open.filter((s) => followed.has(s.cert.id) && closingSoon(s.regEnd, today));
+
+  const upcoming = all.filter((s) => s.regStatus !== 'ended');
+  const agendaSessions: ScheduledSession[] = upcoming.slice(0, AGENDA_LIMIT * 3);
 
   const goalCards: GoalCardData[] = goals.map((g) => ({
     id: g.id,
@@ -50,246 +82,182 @@ export default async function DashboardPage() {
     questionCount: g.exam?.questionCount ?? 0,
   }));
 
+  const dayEvents = selectedDay ? eventsOnDay(calSessions, selectedDay) : [];
+  const calQuery = { cal: cal === 'all' ? undefined : cal };
+  const base = '/';
+  const tabHref = (f: CalFilter) => `${base}${queryString({ month: monthKey(year, month), day: selectedDay ?? undefined, cal: f === 'all' ? undefined : f })}`;
+
   return (
     <div className="space-y-10 break-keep">
-      <section aria-labelledby="intro-heading" className="space-y-2">
-        <h1 id="intro-heading" className="text-2xl font-bold text-slate-900">
-          {user ? `${user.name}님, 오늘도 시험 준비 시작해 볼까요?` : 'CertiHelp 대시보드'}
-        </h1>
-        <p className="text-sm text-slate-600">
-          시험 일정과 접수 기간을 한눈에 보고, 목표 시험의 D-day와 학습 기록을 관리하세요. 로그인하지 않아도 일정은 볼 수
-          있습니다.
-        </p>
+      <header className="space-y-2">
+        {user ? (
+          <>
+            <h1 className="t-page text-slate-900">{user.name}님, 오늘도 준비 시작해 볼까요?</h1>
+            <p className="t-body text-slate-600">D-day와 이번 주 할 일을 먼저 확인하세요.</p>
+          </>
+        ) : (
+          <>
+            <h1 className="t-page text-slate-900">시험 일정과 D-day를 한 곳에서</h1>
+            <p className="t-body text-slate-600">접수 기간과 시험일을 달력으로 보고, 목표 시험까지 남은 날을 확인하세요.</p>
+            <div className="flex flex-wrap gap-2 pt-1">
+              <LinkButton href="/sign-up">회원가입</LinkButton>
+              <LinkButton href="/schedules" variant="secondary">
+                일정 보기
+              </LinkButton>
+            </div>
+          </>
+        )}
+      </header>
+
+      <section aria-labelledby="today-heading" className="space-y-3">
+        <h2 id="today-heading" className="sr-only">
+          오늘 한눈에 보기
+        </h2>
+        <TodayStrip
+          today={today}
+          signedIn={user !== null}
+          goals={goals}
+          openSessions={open}
+          closingSessions={closing}
+          wrongCount={stats?.wrongCount ?? 0}
+          wrongExamId={stats?.wrongByExam[0]?.examId ?? null}
+        />
       </section>
 
-      <ScheduleSection
-        id="open-heading"
-        title="지금 접수 중인 시험"
-        description="접수 마감이 가까운 순서입니다."
-        sessions={open}
-        today={today}
-        emptyText={`현재 접수 중인 시험이 없습니다. ${EMPTY_SCHEDULE_HINT}`}
-        moreHref="/schedules?status=open"
-      />
-
-      <ScheduleSection
-        id="soon-heading"
-        title="곧 접수 시작하는 시험"
-        description="30일 안에 접수가 시작되는 시험입니다."
-        sessions={soon}
-        today={today}
-        emptyText={`30일 안에 접수가 시작되는 시험이 없습니다. ${EMPTY_SCHEDULE_HINT}`}
-        moreHref="/schedules?status=upcoming"
-      />
-
-      <section aria-labelledby="dday-heading" className="space-y-4">
-        <div>
-          <h2 id="dday-heading" className="text-lg font-semibold text-slate-900">
-            내 시험 D-day
-          </h2>
-          <p className="text-sm text-slate-600">목표 시험까지 남은 날과 연결된 학습 공간입니다.</p>
+      <section aria-labelledby="calendar-heading" className="space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <SectionHeader id="calendar-heading" title="이번 달 일정" description="날짜를 누르면 그날의 일정이 아래에 보입니다." />
+          <Tabs
+            label="일정 필터"
+            items={[
+              { href: tabHref('all'), label: '전체', active: cal === 'all' },
+              { href: tabHref('mine'), label: '내 시험만', active: cal === 'mine' },
+              { href: tabHref('fav'), label: '관심 자격증', active: cal === 'fav' },
+            ]}
+          />
         </div>
-        {!user ? (
-          <div className="rounded-lg border border-dashed border-slate-300 bg-white p-6">
-            <p className="text-slate-800">목표 시험을 등록하면 D-day와 학습 계획을 보여드려요.</p>
-            <p className="mt-1 text-sm text-slate-600">시험 일정에서 자격증을 고르고 &apos;이 시험 준비하기&apos;를 누르면 됩니다.</p>
-            <div className="mt-4 flex flex-wrap gap-2">
-              <Link href="/sign-up" className={PRIMARY}>
-                회원가입하고 시작하기
-              </Link>
-              <Link href="/schedules" className={SECONDARY}>
-                시험 일정 보기
-              </Link>
-            </div>
+        {cal === 'mine' && !user && <p className="t-meta">목표 시험을 등록하면 내 시험만 골라 볼 수 있어요.</p>}
+        <Card as="section" padded={false} className="p-3 md:p-4">
+          <MonthCalendar
+            year={year}
+            month={month}
+            today={today}
+            sessions={calSessions}
+            basePath={base}
+            query={calQuery}
+            selectedDay={selectedDay}
+          />
+          <div className="mt-4 border-t border-slate-200 pt-4">
+            <DayAgenda date={selectedDay} events={dayEvents} today={today} />
           </div>
-        ) : goalCards.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-slate-300 bg-white p-6">
-            <p className="text-slate-800">아직 목표 시험이 없습니다.</p>
-            <p className="mt-1 text-sm text-slate-600">시험 일정에서 응시할 회차를 고르고 &apos;이 시험 준비하기&apos;를 눌러 보세요.</p>
-            <div className="mt-4">
-              <Link href="/schedules" className={PRIMARY}>
-                시험 일정 보기
-              </Link>
-            </div>
-          </div>
-        ) : (
-          <ul className="grid gap-4 md:grid-cols-2">
-            {goalCards.map((g) => (
-              <li key={g.id}>
-                <GoalCard goal={g} />
-              </li>
-            ))}
-          </ul>
-        )}
+        </Card>
+      </section>
+
+      <section aria-labelledby="agenda-heading" className="space-y-4">
+        <SectionHeader
+          id="agenda-heading"
+          title="다가오는 일정"
+          description="접수 시작과 마감, 시험일이 가까운 순서로 묶었습니다."
+          action={
+            <Link href="/schedules?view=list" className={`whitespace-nowrap rounded text-[14px] font-medium text-indigo-700 hover:underline ${FOCUS_RING}`}>
+              전체 일정 보기
+            </Link>
+          }
+        />
+        <AgendaList
+          sessions={agendaSessions.slice(0, AGENDA_LIMIT)}
+          today={today}
+          favoriteIds={favSet}
+          signedIn={user !== null}
+          emptyText="예정된 일정이 아직 없습니다. 공식 공고가 확인되면 일정이 등록됩니다."
+        />
       </section>
 
       <section aria-labelledby="stats-heading" className="space-y-4">
-        <div>
-          <h2 id="stats-heading" className="text-lg font-semibold text-slate-900">
-            내 학습 통계
-          </h2>
-          <p className="text-sm text-slate-600">최근 7일 기록과 취약 과목을 보여 드려요.</p>
-        </div>
+        <SectionHeader
+          id="stats-heading"
+          title="내 학습"
+          description={user ? '최근 7일 기록과 취약 과목을 보여 드려요.' : '로그인하면 학습 기록이 여기에 쌓입니다.'}
+        />
         {user && stats ? (
-          <div className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
+          <Card>
             <StatsPanel stats={stats} today={today} />
-          </div>
+          </Card>
         ) : (
-          <div className="relative overflow-hidden rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-            <div aria-hidden="true" className="pointer-events-none select-none blur-sm">
-              <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-5">
+            <div aria-hidden="true" className="pointer-events-none select-none blur-[2px]">
+              <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 {['최근 7일 푼 문제', '최근 7일 정답률', '오답노트 남은 문제', '전체 문제 수'].map((label) => (
-                  <div key={label} className="rounded-md border border-slate-200 p-3">
-                    <dt className="text-xs text-slate-600">{label}</dt>
-                    <dd className="mt-1 text-xl font-bold text-slate-900">00</dd>
+                  <div key={label} className="rounded-xl border border-slate-200 p-3">
+                    <dt className="t-meta">{label}</dt>
+                    <dd className="t-num mt-1 text-[22px] text-slate-900">00</dd>
                   </div>
                 ))}
               </dl>
-              <div className="mt-5 flex h-28 items-end gap-2 rounded-md bg-slate-50 p-3">
+              <div className="mt-5 flex h-28 items-end gap-2 rounded-xl bg-slate-50 p-3">
                 {[40, 70, 30, 90, 60, 20, 50].map((h, i) => (
-                  <div key={i} className="flex-1 rounded-t bg-indigo-200" style={{ height: `${h}%` }} />
+                  <div key={i} className="flex-1 rounded-t-md bg-indigo-200" style={{ height: `${h}%` }} />
                 ))}
               </div>
             </div>
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-white/60 p-4 text-center">
-              <p className="font-medium text-slate-900">로그인하면 내 학습 기록이 여기에 쌓입니다</p>
-              <p className="text-sm text-slate-600">위 그래프는 예시입니다.</p>
-              <Link href="/sign-up" className={PRIMARY}>
-                회원가입하고 학습 기록 보기
-              </Link>
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-white/70 p-4 text-center">
+              <p className="t-section text-slate-900">로그인하면 내 학습 기록이 여기에 쌓입니다</p>
+              <p className="t-meta">위 그래프는 예시입니다.</p>
+              <LinkButton href="/sign-up">회원가입하고 학습 기록 보기</LinkButton>
             </div>
           </div>
         )}
       </section>
 
-      <section aria-labelledby="howto-heading" className="space-y-4">
-        <div>
-          <h2 id="howto-heading" className="text-lg font-semibold text-slate-900">
-            이렇게 사용하세요
-          </h2>
-          <p className="text-sm text-slate-600">세 단계면 문제 풀이와 복습까지 끝납니다.</p>
-        </div>
-        <ol className="grid gap-4 md:grid-cols-3">
-          <Step
-            n={1}
-            title="시험 고르기"
-            body="시험 일정에서 자격증과 회차를 고르고 목표 시험으로 등록하세요. 학습 공간이 과목과 시간에 맞춰 함께 만들어집니다."
-            cta={{ href: '/schedules', label: '시험 일정 보기' }}
-          />
-          <Step
-            n={2}
-            title="문제 만들기"
-            body="AI(Claude 등)를 연결해 문제를 만들거나, 문제 JSON을 직접 붙여넣거나, 설정에서 내 API 키로 생성할 수 있습니다."
-            cta={{ href: '/guide', label: '연결 방법 보기' }}
-          />
-          <Step
-            n={3}
-            title="풀고 복습하기"
-            body="연습 모드로 바로 확인하고, 모의고사로 시간을 재고, 틀린 문제는 오답노트에서 다시 풀어 보세요."
-            cta={user ? { href: '/study', label: '내 학습 공간 열기' } : { href: '/sign-up', label: '회원가입하고 시작' }}
-          />
-        </ol>
-      </section>
+      {user && (
+        <section aria-labelledby="goals-heading" className="space-y-4">
+          <SectionHeader id="goals-heading" title="내 목표 시험" description="목표 시험까지 남은 날과 연결된 학습 공간입니다." />
+          {goalCards.length === 0 ? (
+            <EmptyState
+              title="아직 목표 시험이 없습니다."
+              description="시험 일정에서 회차를 고르고 '이 시험 준비하기'를 눌러 보세요."
+              action={<LinkButton href="/schedules">시험 일정 보기</LinkButton>}
+            />
+          ) : (
+            <ul className="grid gap-4 md:grid-cols-2">
+              {goalCards.map((g) => (
+                <li key={g.id}>
+                  <GoalCard goal={g} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
 
       <section aria-labelledby="features-heading" className="space-y-4">
-        <h2 id="features-heading" className="text-lg font-semibold text-slate-900">
-          기능 바로가기
-        </h2>
-        <ul className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          <Feature href="/schedules" title="시험 일정" desc="접수 기간과 시험일 확인" />
-          <Feature href="/study" title="내 학습 공간" desc="문제은행·모의고사·요약본" requiresLogin={!user} />
-          <Feature href="/study" title="오답노트" desc="학습 공간에서 틀린 문제 다시 풀기" requiresLogin={!user} />
-          <Feature href="/guide" title="사용 안내" desc="기능별 사용법과 AI 연결" />
-          <Feature href="/guide#mcp" title="AI 연결(MCP)" desc="Claude 등에서 문제 만들기" />
-          <Feature href="/settings" title="설정" desc="계정과 API 키" requiresLogin={!user} />
+        <SectionHeader id="features-heading" title="기능 바로가기" />
+        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          <Feature href="/schedules" icon={CalendarDays} title="시험 일정" desc="접수 기간과 시험일" />
+          <Feature href="/study" icon={BookOpen} title="내 학습 공간" desc="문제은행·모의고사" requiresLogin={!user} />
+          <Feature href="/study" icon={ClipboardList} title="오답노트" desc="틀린 문제 다시 풀기" requiresLogin={!user} />
+          <Feature href="/guide#mcp" icon={Bot} title="AI 연결" desc="Claude 등에서 문제 만들기" />
+          <Feature href="/guide" icon={CircleHelp} title="사용 안내" desc="기능별 사용법" />
+          <Feature href="/settings" icon={Settings} title="설정" desc="계정·캘린더 구독" requiresLogin={!user} />
         </ul>
       </section>
 
-      <p className="rounded-md bg-amber-50 p-4 text-sm text-amber-900">{DISCLAIMER}</p>
+      <OnboardingCard />
+
+      <p className="t-meta border-t border-slate-200 pt-5">{DISCLAIMER}</p>
     </div>
-  );
-}
-
-function ScheduleSection({
-  id,
-  title,
-  description,
-  sessions,
-  today,
-  emptyText,
-  moreHref,
-}: {
-  id: string;
-  title: string;
-  description: string;
-  sessions: ScheduledSession[];
-  today: string;
-  emptyText: string;
-  moreHref: string;
-}) {
-  const shown = sessions.slice(0, SECTION_LIMIT);
-  return (
-    <section aria-labelledby={id} className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <h2 id={id} className="text-lg font-semibold text-slate-900">
-            {title}
-          </h2>
-          <p className="text-sm text-slate-600">{description}</p>
-        </div>
-        {sessions.length > 0 && (
-          <Link href={moreHref} className="whitespace-nowrap text-sm font-medium text-indigo-700 hover:underline">
-            전체 보기 ({sessions.length})
-          </Link>
-        )}
-      </div>
-      {shown.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-slate-300 bg-white p-6 text-sm text-slate-600">{emptyText}</p>
-      ) : (
-        <ul className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {shown.map((s) => (
-            <li key={s.id}>
-              <SessionCard session={s} today={today} prepareHref={`/certs/${s.cert.slug}?session=${s.id}#prepare`} />
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-function Step({
-  n,
-  title,
-  body,
-  cta,
-}: {
-  n: number;
-  title: string;
-  body: string;
-  cta: { href: string; label: string };
-}) {
-  return (
-    <li className="flex h-full flex-col gap-3 rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-      <span className="flex h-8 w-8 items-center justify-center rounded-full bg-indigo-600 text-sm font-bold text-white">
-        {n}
-      </span>
-      <h3 className="font-semibold text-slate-900">{title}</h3>
-      <p className="text-sm text-slate-700">{body}</p>
-      <Link href={cta.href} className="mt-auto text-sm font-medium text-indigo-700 hover:underline">
-        {cta.label} →
-      </Link>
-    </li>
   );
 }
 
 function Feature({
   href,
+  icon: Icon,
   title,
   desc,
   requiresLogin = false,
 }: {
   href: string;
+  icon: typeof CalendarDays;
   title: string;
   desc: string;
   requiresLogin?: boolean;
@@ -299,14 +267,18 @@ function Feature({
     <li>
       <Link
         href={href}
-        className="block h-full rounded-lg border border-slate-200 bg-white p-4 shadow-sm hover:border-indigo-300 hover:shadow"
+        className={`flex h-full flex-col gap-2 rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition hover:border-indigo-300 hover:shadow-md ${FOCUS_RING}`}
       >
-        <span className="block font-semibold text-slate-900 whitespace-nowrap">
+        <span className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-indigo-50 text-indigo-700">
+          <Icon aria-hidden="true" className="h-[18px] w-[18px]" />
+        </span>
+        <span className="block text-[15px] font-semibold text-slate-900 whitespace-nowrap">
           {title}
           {requiresLogin && <span className="ml-1 text-xs font-normal text-slate-500">(로그인)</span>}
         </span>
-        <span className="mt-1 block text-xs text-slate-600">{desc}</span>
+        <span className="t-meta">{desc}</span>
       </Link>
     </li>
   );
 }
+

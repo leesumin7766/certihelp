@@ -54,7 +54,7 @@ export function GoogleSignInButton({ callbackURL, errorCallbackURL }: { callback
         type="button"
         onClick={() => void onClick()}
         disabled={pending}
-        className="flex w-full items-center justify-center gap-2 rounded-md border border-slate-300 bg-white px-4 py-2 font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-60"
+        className="flex h-11 w-full items-center justify-center gap-2 rounded-[10px] border border-slate-300 bg-white px-4 font-medium text-slate-800 shadow-sm hover:bg-slate-50 disabled:opacity-60"
         data-testid="google-sign-in"
       >
         <GoogleMark />

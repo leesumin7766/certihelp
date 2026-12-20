@@ -19,10 +19,10 @@ export interface GoalCardData {
 }
 
 const STATUS_BADGE: Record<GoalStatus, string> = {
-  planned: 'bg-indigo-100 text-indigo-800',
-  applied: 'bg-sky-100 text-sky-800',
-  passed: 'bg-emerald-100 text-emerald-800',
-  failed: 'bg-rose-100 text-rose-800',
+  planned: 'bg-indigo-50 text-indigo-800 ring-indigo-200',
+  applied: 'bg-sky-50 text-sky-800 ring-sky-200',
+  passed: 'bg-emerald-50 text-emerald-800 ring-emerald-200',
+  failed: 'bg-rose-50 text-rose-800 ring-rose-200',
 };
 
 /** A 목표 시험 on the dashboard: D-day, linked study space shortcuts, status change and delete. */
@@ -64,18 +64,18 @@ export function GoalCard({ goal }: { goal: GoalCardData }) {
   }
 
   return (
-    <article className="flex h-full flex-col gap-3 rounded-lg border border-slate-200 bg-white p-5 shadow-sm break-keep" data-testid="goal-card">
+    <article className="flex h-full flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] break-keep" data-testid="goal-card">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <h3 className="text-base font-semibold text-slate-900">{goal.certName}</h3>
+          <h3 className="t-section text-slate-900">{goal.certName}</h3>
           {goal.sessionLabel && <p className="mt-0.5 text-sm text-slate-600">{goal.sessionLabel}</p>}
         </div>
-        <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${STATUS_BADGE[goal.status]}`}>
+        <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${STATUS_BADGE[goal.status]}`}>
           {GOAL_STATUS_LABEL[goal.status]}
         </span>
       </div>
       <p className="flex flex-wrap items-baseline gap-x-2 text-sm text-slate-700">
-        <span className="text-2xl font-bold text-indigo-700 whitespace-nowrap" data-testid="goal-dday">
+        <span className="t-num text-[28px] leading-8 text-indigo-700 whitespace-nowrap" data-testid="goal-dday">
           {goal.daysLeftLabel}
         </span>
         <span>목표일 {goal.targetDate.replaceAll('-', '.')}</span>
@@ -89,7 +89,7 @@ export function GoalCard({ goal }: { goal: GoalCardData }) {
         {goal.examId !== null && (
           <Link
             href={`/exams/${goal.examId}`}
-            className="inline-flex items-center rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-700"
+            className="inline-flex h-8 items-center rounded-[10px] bg-indigo-600 px-3 text-[13px] font-medium text-white shadow-sm hover:bg-indigo-700"
           >
             학습 공간 열기
           </Link>
@@ -101,7 +101,7 @@ export function GoalCard({ goal }: { goal: GoalCardData }) {
             value={goal.status}
             disabled={busy !== null}
             onChange={(e) => changeStatus(e.target.value as GoalStatus)}
-            className="rounded-md border border-slate-300 bg-white px-2 py-1 text-sm disabled:opacity-60"
+            className="h-8 rounded-[10px] border border-slate-300 bg-white px-2 text-[13px] disabled:opacity-60"
           >
             {GOAL_STATUS_ORDER.map((s) => (
               <option key={s} value={s}>
@@ -114,7 +114,7 @@ export function GoalCard({ goal }: { goal: GoalCardData }) {
           type="button"
           onClick={remove}
           disabled={busy !== null}
-          className="whitespace-nowrap rounded-md px-2 py-1 text-sm text-rose-700 hover:bg-rose-50 disabled:opacity-60"
+          className="h-8 whitespace-nowrap rounded-[10px] px-2 text-[13px] text-rose-700 hover:bg-rose-50 disabled:opacity-60"
         >
           {busy === 'delete' ? '삭제 중…' : '삭제'}
         </button>

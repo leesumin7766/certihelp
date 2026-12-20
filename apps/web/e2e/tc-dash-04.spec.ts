@@ -40,7 +40,7 @@ test.describe('TC-DASH-04 learning stats follow the answers', () => {
     await expect(page.getByText('날짜별 푼 문제 수')).toBeVisible();
     // The wrong-note link goes to this study space's 오답노트.
     await expect(page.getByRole('link', { name: '오답 다시 풀기' }).first()).toBeVisible();
-    await expect(page.locator(`a[href="/exams/${exam.id}/wrong"]`)).toBeVisible();
+    await expect(page.locator(`a[href="/exams/${exam.id}/wrong"]`).first()).toBeVisible();
     // The weak-subject list needs at least 5 answers in one subject: this subject has exactly 5.
     await expect(page.getByText(subject)).toBeVisible();
   });

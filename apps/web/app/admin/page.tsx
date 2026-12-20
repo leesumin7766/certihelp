@@ -32,7 +32,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
 
   return (
     <div className="space-y-8">
-      <h1 className="text-2xl font-bold">관리자</h1>
+      <h1 className="t-page text-slate-900">관리자</h1>
 
       <nav aria-label="관리 탭" className="flex gap-1 border-b border-slate-200">
         {tabs.map((t) => (

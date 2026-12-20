@@ -159,7 +159,7 @@ async function signInThroughUi(page, email, password) {
 async function examIdFromHome(page, name) {
   const card = page.getByTestId('exam-card').filter({ hasText: name });
   await expect(card).toHaveCount(1);
-  const href = await card.getAttribute('href');
+  const href = await card.getByTestId('exam-card-link').getAttribute('href');
   return Number(href.split('/').pop());
 }
 
@@ -198,7 +198,7 @@ try {
   const aPage = await state.adminCtx.newPage();
   await step('관리자 로그인 (UI)', async () => {
     await signInThroughUi(aPage, ADMIN_EMAIL, ADMIN_PASSWORD);
-    await expect(aPage.getByRole('link', { name: '관리 페이지', exact: true })).toHaveCount(1);
+    await expect(aPage.getByRole('link', { name: '관리', exact: true })).toHaveCount(1);
   });
 
   // 4. Exam created through the home form.

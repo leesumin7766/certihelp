@@ -13,3 +13,6 @@ export * from './repo/certifications';
 export * from './repo/sessions';
 export * from './repo/goals';
 export * from './repo/stats';
+export * from './repo/favorites';
+export * from './repo/calendar';
+export * from './ics';

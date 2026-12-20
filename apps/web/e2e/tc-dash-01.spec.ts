@@ -9,24 +9,23 @@ test.describe('TC-DASH-01 signed-out dashboard', () => {
     await page.goto('/');
     await expect(page).toHaveURL(`${E2E_BASE_URL}/`);
 
-    await expect(page.getByRole('heading', { name: '지금 접수 중인 시험' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: '곧 접수 시작하는 시험' })).toBeVisible();
-    // Empty states say what happens next, or the cards are shown; never a blank section.
-    const openSection = page.locator('section').filter({ has: page.getByRole('heading', { name: '지금 접수 중인 시험' }) });
-    await expect(openSection).toContainText(/이 시험 준비하기|공식 공고가 확인되면 일정이 등록됩니다/);
+    // The today strip shows the next open registration (or says there is none) and the sign-up card.
+    const strip = page.getByTestId('today-strip');
+    await expect(strip).toBeVisible();
+    await expect(strip.getByTestId('strip-open')).toContainText(/이 시험 준비하기|현재 접수 중인 시험이 없습니다/);
+    await expect(strip).toContainText('회원가입하면 목표 시험과 D-day를 저장할 수 있어요');
 
-    const howto = page.locator('section').filter({ has: page.getByRole('heading', { name: '이렇게 사용하세요' }) });
-    await expect(howto.getByRole('listitem')).toHaveCount(3);
-    await expect(howto).toContainText('시험 고르기');
-    await expect(howto).toContainText('문제 만들기');
-    await expect(howto).toContainText('풀고 복습하기');
+    // The month calendar and the agenda are there for everyone.
+    await expect(page.getByRole('heading', { name: '이번 달 일정' })).toBeVisible();
+    await expect(page.getByTestId('month-calendar')).toBeVisible();
+    await expect(page.getByRole('heading', { name: '다가오는 일정' })).toBeVisible();
 
     // Personal sections explain themselves instead of showing data.
-    await expect(page.getByText('목표 시험을 등록하면 D-day와 학습 계획을 보여드려요.')).toBeVisible();
+    await expect(page.getByRole('heading', { name: '내 학습' })).toBeVisible();
     await expect(page.getByText('위 그래프는 예시입니다.')).toBeVisible();
 
     await expect(page.getByRole('link', { name: '회원가입', exact: true }).first()).toHaveAttribute('href', '/sign-up');
-    await expect(page.getByRole('link', { name: '로그인', exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: '로그인', exact: true }).first()).toBeVisible();
     await expect(page.getByText('일정은 공식 공고를 옮겨 적은 것이며')).toBeVisible();
   });
 
