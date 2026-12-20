@@ -9,6 +9,7 @@
   "scripts": {
     "build": "npm run build --workspaces --if-present",
     "dev": "npm run dev -w @certihelp/web",
+    "dev:seed": "node scripts/dev-seed.mjs",
     "test": "npm run test --workspaces --if-present",
     "e2e": "npm run e2e -w @certihelp/web",
     "typecheck": "npm run typecheck --workspaces --if-present"
