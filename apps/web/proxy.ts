@@ -1,16 +1,58 @@
 import { getSessionCookie } from 'better-auth/cookies';
 import { NextResponse, type NextRequest } from 'next/server';
+import { canonicalDecision, publicOriginFrom } from '@/lib/origin';
+
+/** Paths the cookie gate skips: the auth pages and API, the public discovery documents and the MCP endpoint. */
+function isOpenPath(pathname: string): boolean {
+  return (
+    pathname === '/sign-in' ||
+    pathname === '/sign-up' ||
+    pathname.startsWith('/api/auth/') ||
+    pathname === '/api/mcp' ||
+    pathname.startsWith('/api/mcp/') ||
+    pathname.startsWith('/.well-known/')
+  );
+}
+
+/**
+ * Runs first for every request. In production, a request on a host other than the canonical one (Vercel's per-deployment
+ * and branch URLs) is sent to the canonical origin: GET and HEAD with a 308, anything else with a 421 that names the
+ * canonical address (Better Auth rejects a POST whose Origin is not trusted, so a redirect would not help).
+ * Preview and local runs are not affected.
+ */
+function canonicalHostResponse(req: NextRequest): NextResponse | null {
+  const decision = canonicalDecision({
+    vercelEnv: process.env.VERCEL_ENV,
+    canonicalOrigin: publicOriginFrom(process.env),
+    host: req.headers.get('host') ?? req.nextUrl.host,
+    method: req.method,
+    path: `${req.nextUrl.pathname}${req.nextUrl.search}`,
+  });
+  if (decision.kind === 'pass') return null;
+  if (decision.kind === 'redirect') return NextResponse.redirect(decision.location, 308);
+  return NextResponse.json(
+    {
+      error: `이 주소에서는 요청을 처리할 수 없습니다. ${publicOriginFrom(process.env)} 에서 다시 시도하세요.`,
+      code: 'WRONG_HOST',
+    },
+    { status: 421 },
+  );
+}
 
 /**
  * First gate for every app page and API route: checks that a session cookie is present.
- * Not applied to the OAuth discovery documents (/.well-known/*), the MCP endpoint (/api/mcp) or the auth API.
+ * Not applied to the auth pages and API, the OAuth discovery documents (/.well-known/*) or the MCP endpoint (/api/mcp).
  * It does not validate the session (that needs the database): pages and route handlers call requireUser() or
  * requireApiUser(), which do the real check.
  */
 export function proxy(req: NextRequest) {
-  const { pathname, search } = req.nextUrl;
-  const path = `${pathname}${search}`;
+  const canonical = canonicalHostResponse(req);
+  if (canonical) return canonical;
 
+  const { pathname, search } = req.nextUrl;
+  if (isOpenPath(pathname)) return NextResponse.next();
+
+  const path = `${pathname}${search}`;
   const headers = new Headers(req.headers);
   headers.set('x-certihelp-path', path);
 
@@ -26,7 +68,7 @@ export function proxy(req: NextRequest) {
 }
 
 export const config = {
-  // Everything except static assets, the auth pages, the auth API, the public discovery documents and the MCP
-  // endpoint. The MCP endpoint takes only bearer tokens and checks them itself (app/api/mcp/route.ts).
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|sign-in|sign-up|api/auth/|api/mcp|\\.well-known/).*)'],
+  // Everything except static assets. The canonical-host check applies to all of it; the cookie gate skips the open
+  // paths listed in isOpenPath. The MCP endpoint takes only bearer tokens and checks them itself (app/api/mcp/route.ts).
+  matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'],
 };

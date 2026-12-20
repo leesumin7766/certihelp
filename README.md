@@ -364,6 +364,7 @@ MCP 서버는 DB의 계정 하나를 대신합니다. 계정이 여러 개면 `C
 ### 알려진 한계 (개선 예정)
 - PDF 한글 글꼴은 사용자 PC에 설치된 글꼴(맑은 고딕 등)을 사용
 - 문제를 수정해도 과거 응시의 답안 정오(`is_correct`)는 그대로 둠. 오답노트는 "가장 최근 답" 기준이라 수정 뒤의 새 답부터 반영됨
+- Vercel은 배포마다 운영 도메인 외에 배포별·브랜치별 주소를 줍니다. 운영 환경에서 이 주소로 들어오면 `apps/web/proxy.ts`가 운영 주소(`BETTER_AUTH_URL`)로 308 이동시킵니다. 이동하지 않으면 로그인 origin 검사(`Invalid origin`)에 걸리기 때문입니다. 미리보기 배포는 `VERCEL_URL`·`VERCEL_BRANCH_URL`을 Better Auth `trustedOrigins`에 넣어 자기 주소에서 로그인할 수 있습니다(`apps/web/lib/origin.ts`). OAuth 발급자와 MCP 리소스 주소는 항상 `BETTER_AUTH_URL`입니다.
 - 계정 삭제는 데이터를 먼저 지우고 계정 행을 나중에 지움. 계정 행 삭제가 실패하면 데이터만 지워진 계정이 남으며, 같은 계정으로 다시 시도할 수 있음
 - 마지막 관리자의 계정 삭제 차단은 서버 코드(`apps/web/lib/auth.ts`의 `beforeDelete`)에만 있고 E2E로는 검증하지 않음 (E2E 실행 중 관리자가 한 명뿐이라 다른 테스트를 깨뜨릴 수 있음)
 - 배포 후 점검(`scripts/smoke-prod.mjs`)이 만든 OAuth 클라이언트(`스모크 커넥터 …`)는 삭제되지 않고 관리자 계정에 남음

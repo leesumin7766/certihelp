@@ -18,6 +18,7 @@ import { getDb, getDbConfig } from './db';
 import { googleOAuthConfig } from './google';
 import { ACCOUNT_LINKING_OPTIONS, adminRoleForNewUser, socialProvidersFor } from './auth-options';
 import { LibsqlDialect } from './libsql-dialect';
+import { publicOriginFrom, trustedOriginsFrom } from './origin';
 
 /**
  * The single Better Auth instance of the web app. It is also the OAuth 2.1 authorization server of the remote MCP
@@ -25,20 +26,9 @@ import { LibsqlDialect } from './libsql-dialect';
  * Tables live in the same libSQL database and are created by core migrations v3 and v5 (never by runtime auto-migrate).
  */
 
-/**
- * Public origin of the web app, without a trailing slash. It is the issuer and the MCP resource base, so a deployment
- * must not fall back to localhost. Order: BETTER_AUTH_URL, then Vercel's production domain
- * (VERCEL_PROJECT_PRODUCTION_URL, set by Vercel at build and run time), then localhost outside Vercel.
- */
+/** Public origin of the web app (see publicOriginFrom in lib/origin.ts). */
 export function publicOrigin(): string {
-  const configured = process.env.BETTER_AUTH_URL?.trim();
-  if (configured) return configured.replace(/\/+$/, '');
-  const vercelProduction = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim();
-  if (vercelProduction) return `https://${vercelProduction.replace(/^https?:\/\//, '').replace(/\/+$/, '')}`;
-  if (process.env.VERCEL === '1') {
-    throw new Error('BETTER_AUTH_URL is not set. Set it to the deployed address, for example https://certihelp.example.com.');
-  }
-  return 'http://localhost:3000';
+  return publicOriginFrom(process.env);
 }
 
 /** The protected resource: the remote MCP endpoint. Access tokens carry it as `aud` (RFC 8707 `resource`). */
@@ -92,6 +82,8 @@ async function openAuthClient(): Promise<Client> {
 function createAuth() {
   return betterAuth({
     baseURL: publicOrigin(),
+    // Origins allowed for sign-up and sign-in requests: see trustedOriginsFrom (lib/origin.ts).
+    trustedOrigins: trustedOriginsFrom(process.env),
     secret: resolveSecret(),
     database: { dialect: new LibsqlDialect(openAuthClient), type: 'sqlite' },
     // Google (only with GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET). Callback: <origin>/api/auth/callback/google.
