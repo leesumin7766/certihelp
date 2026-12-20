@@ -29,6 +29,16 @@ export const ExamInput = z.object({
 /** Input type: optional fields may be omitted (defaults applied by createExam). */
 export type ExamInput = z.input<typeof ExamInput>;
 
+/** Partial update: every field optional, same rules as ExamInput. Omitted fields keep their stored value. */
+export const ExamPatch = z.object({
+  name: z.string().trim().min(1, 'name is required').max(100, 'name must be at most 100 characters').optional(),
+  description: z.string().trim().optional(),
+  subjects: z.array(z.string().trim().min(1, 'subject must not be empty')).optional(),
+  timeLimitMin: z.number().int().positive().optional(),
+  passScore: z.number().int().min(0).max(100).optional(),
+});
+export type ExamPatch = z.input<typeof ExamPatch>;
+
 // ---- Question ----
 
 // Question rejection reasons are Korean and always start with the field name ("answer: ...").

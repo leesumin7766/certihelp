@@ -15,6 +15,10 @@ export interface AdminUserRow {
 }
 
 const ROLE_LABEL: Record<AdminUserRow['role'], string> = { user: '사용자', admin: '관리자' };
+const ROLE_BADGE: Record<AdminUserRow['role'], string> = {
+  user: 'bg-slate-100 text-slate-700',
+  admin: 'bg-indigo-100 text-indigo-800',
+};
 
 /**
  * Account list with role and delete actions. The UI disables what the server would refuse (own account, last admin);
@@ -75,14 +79,14 @@ export function UserTable({ users, currentUserId }: { users: AdminUserRow[]; cur
         <table className="min-w-full text-left text-sm" data-testid="admin-users-table">
           <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
             <tr>
-              <th className="px-4 py-2 font-medium">이메일</th>
-              <th className="px-4 py-2 font-medium">이름</th>
-              <th className="px-4 py-2 font-medium">역할</th>
-              <th className="px-4 py-2 font-medium">가입일</th>
-              <th className="px-4 py-2 text-right font-medium">시험</th>
-              <th className="px-4 py-2 text-right font-medium">문제</th>
-              <th className="px-4 py-2 text-right font-medium">응시</th>
-              <th className="px-4 py-2 font-medium">작업</th>
+              <th className="whitespace-nowrap px-4 py-2 font-medium">이메일</th>
+              <th className="whitespace-nowrap px-4 py-2 font-medium">이름</th>
+              <th className="whitespace-nowrap px-4 py-2 font-medium">역할</th>
+              <th className="whitespace-nowrap px-4 py-2 font-medium">가입일</th>
+              <th className="whitespace-nowrap px-4 py-2 text-right font-medium">시험</th>
+              <th className="whitespace-nowrap px-4 py-2 text-right font-medium">문제</th>
+              <th className="whitespace-nowrap px-4 py-2 text-right font-medium">응시</th>
+              <th className="whitespace-nowrap px-4 py-2 font-medium">작업</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -92,17 +96,24 @@ export function UserTable({ users, currentUserId }: { users: AdminUserRow[]; cur
               return (
                 <tr key={user.id} data-testid="user-row" data-email={user.email} data-id={user.id}>
                   <td className="px-4 py-2">
-                    {user.email}
-                    {user.id === currentUserId && <span className="ml-2 text-xs text-slate-500">(나)</span>}
+                    <span className="block max-w-[14rem] truncate sm:max-w-[20rem]" title={user.email} data-testid="user-email">
+                      {user.email}
+                    </span>
+                    {user.id === currentUserId && <span className="text-xs text-slate-500">(나)</span>}
                   </td>
-                  <td className="px-4 py-2">{user.name}</td>
-                  <td className="px-4 py-2" data-testid="user-role">
-                    {ROLE_LABEL[user.role]}
+                  <td className="whitespace-nowrap px-4 py-2">{user.name}</td>
+                  <td className="whitespace-nowrap px-4 py-2" data-testid="user-role-cell">
+                    <span
+                      className={`inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${ROLE_BADGE[user.role]}`}
+                      data-testid="user-role"
+                    >
+                      {ROLE_LABEL[user.role]}
+                    </span>
                   </td>
-                  <td className="px-4 py-2 text-slate-600">{user.createdAt}</td>
-                  <td className="px-4 py-2 text-right">{user.examCount}</td>
-                  <td className="px-4 py-2 text-right">{user.questionCount}</td>
-                  <td className="px-4 py-2 text-right">{user.attemptCount}</td>
+                  <td className="whitespace-nowrap px-4 py-2 text-slate-600">{user.createdAt}</td>
+                  <td className="whitespace-nowrap px-4 py-2 text-right tabular-nums">{user.examCount}</td>
+                  <td className="whitespace-nowrap px-4 py-2 text-right tabular-nums">{user.questionCount}</td>
+                  <td className="whitespace-nowrap px-4 py-2 text-right tabular-nums">{user.attemptCount}</td>
                   <td className="space-x-2 px-4 py-2 whitespace-nowrap">
                     <button
                       type="button"

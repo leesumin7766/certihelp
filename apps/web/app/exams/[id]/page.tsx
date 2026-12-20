@@ -4,8 +4,10 @@ import { countBySubject, getExam, getSubjectStats, listAttempts, listQuestions }
 import { getDb } from '@/lib/db';
 import { formatDateTime, formatPercent, MODE_LABEL } from '@/lib/format';
 import { parseId } from '@/lib/http';
+import { ExamManage } from './exam-manage';
 import { GeneratePanel } from './generate-panel';
 import { ImportForm } from './import-form';
+import { QuestionManageList } from './question-manage';
 import { requireUser } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
@@ -73,6 +75,15 @@ export default async function ExamDashboardPage({ params }: { params: Promise<{ 
             개
           </p>
         </div>
+        <ExamManage
+          exam={{
+            id: exam.id,
+            name: exam.name,
+            subjects: exam.subjects,
+            timeLimitMin: exam.timeLimitMin,
+            passScore: exam.passScore,
+          }}
+        />
         <div className="grid gap-3 sm:grid-cols-4">
           {modes.map((m) => (
             <Link
@@ -206,15 +217,18 @@ export default async function ExamDashboardPage({ params }: { params: Promise<{ 
             <summary className="cursor-pointer px-4 py-3 text-sm font-medium text-slate-700">
               {questions.length}개 문제 펼쳐 보기
             </summary>
-            <ul className="divide-y divide-slate-100 border-t border-slate-100">
-              {questions.map((q) => (
-                <li key={q.id} className="grid gap-1 px-4 py-2 text-sm sm:grid-cols-[8rem_1fr_5rem]" data-question-id={q.id}>
-                  <span className="text-slate-500">{q.subject}</span>
-                  <span className="text-slate-800">{q.question}</span>
-                  <span className="text-slate-500 sm:text-right">{q.difficulty}</span>
-                </li>
-              ))}
-            </ul>
+            <QuestionManageList
+              questions={questions.map((q) => ({
+                id: q.id,
+                subject: q.subject,
+                type: q.type,
+                question: q.question,
+                choices: q.choices,
+                answer: q.answer,
+                explanation: q.explanation,
+                difficulty: q.difficulty,
+              }))}
+            />
           </details>
         )}
       </section>

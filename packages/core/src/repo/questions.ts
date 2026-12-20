@@ -1,4 +1,4 @@
-import type { Conn, Db } from '../db';
+import { type Conn, type Db, withTx } from '../db';
 import { type CreatedBy, type Question, type QuestionInput, validateQuestion } from '../schema';
 import { all, assertExam, batch, get, nowIso } from './util';
 
@@ -126,4 +126,49 @@ export async function countBySubject(
     'SELECT subject, COUNT(*) AS count FROM questions WHERE exam_id = ? GROUP BY subject ORDER BY subject',
     examId,
   );
+}
+
+/**
+ * Replaces the content of a question the user owns (same rules as import: the whole question is validated, so `raw`
+ * is the complete question, not a patch). Returns null when the question does not exist or belongs to another user.
+ * Throws the Korean rejection reason when the question is invalid. Attempt history is not rewritten.
+ */
+export async function updateQuestion(db: Db, userId: string, questionId: number, raw: unknown): Promise<Question | null> {
+  if (!(await getQuestion(db, userId, questionId))) return null;
+  const v = validateQuestion(raw);
+  if (!v.ok) throw new Error(v.error);
+  const q = v.value;
+  const res = await db.execute({
+    sql: `UPDATE questions
+             SET subject = ?, type = ?, question = ?, choices = ?, answer = ?, explanation = ?, difficulty = ?, source_ref = ?
+           WHERE id = ?
+           RETURNING *`,
+    args: [
+      q.subject,
+      q.type,
+      q.question,
+      JSON.stringify(q.choices),
+      JSON.stringify(q.answer),
+      q.explanation,
+      q.difficulty,
+      q.sourceRef ?? null,
+      questionId,
+    ],
+  });
+  return res.rows[0] ? toQuestion(res.rows[0] as unknown as QuestionRow) : null;
+}
+
+/**
+ * Deletes a question the user owns, with its rows in attempt_questions and attempt_answers. The attempts themselves
+ * stay (their stored score and total are history). Returns false when the question does not exist or belongs to
+ * another user.
+ */
+export async function deleteQuestion(db: Db, userId: string, questionId: number): Promise<boolean> {
+  if (!(await getQuestion(db, userId, questionId))) return false;
+  await withTx(db, async (t) => {
+    await t.execute({ sql: 'DELETE FROM attempt_answers WHERE question_id = ?', args: [questionId] });
+    await t.execute({ sql: 'DELETE FROM attempt_questions WHERE question_id = ?', args: [questionId] });
+    await t.execute({ sql: 'DELETE FROM questions WHERE id = ?', args: [questionId] });
+  });
+  return true;
 }

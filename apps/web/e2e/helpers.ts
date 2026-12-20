@@ -109,3 +109,14 @@ export async function signUpViaApi(
     await new Promise((resolve) => setTimeout(resolve, (retryAfter + 0.5) * 1000));
   }
 }
+
+/**
+ * Better Auth limits sign-in and sign-up to 3 requests per 10 s per client. Every browser sign-in in the E2E run waits
+ * until 10.5 s have passed since the previous one, so the run stays inside that limit (one clock per worker).
+ */
+let lastSignInAt = 0;
+export async function paceSignIn(): Promise<void> {
+  const wait = lastSignInAt + 10_500 - Date.now();
+  if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+  lastSignInAt = Date.now();
+}

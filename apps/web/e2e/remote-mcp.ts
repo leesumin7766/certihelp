@@ -3,6 +3,7 @@ import { expect, request as playwrightRequest, type APIRequestContext, type Brow
 import { createExam, openDb } from '@certihelp/core';
 import { createTestUser } from '@certihelp/core/testing';
 import { E2E_BASE_URL, E2E_DB_URL, E2E_USER } from './paths';
+import { paceSignIn } from './helpers';
 
 /** Remote MCP endpoint and the OAuth client redirect used by the TC-REMOTE specs. Nothing listens on the callback:
  * the browser's request to it is intercepted and its URL captured. */
@@ -66,15 +67,6 @@ export function authorizeUrl(clientId: string, challenge: string, state: string)
   return url.toString();
 }
 
-/** Better Auth limits sign-in and sign-up to 3 requests per 10 s per client. Each browser sign-in in this file waits
- * until 10.5 s have passed since the previous one, so the E2E run stays inside that limit. */
-let lastSignInAt = 0;
-async function paceSignIns(): Promise<void> {
-  const wait = lastSignInAt + 10_500 - Date.now();
-  if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
-  lastSignInAt = Date.now();
-}
-
 export interface Callback {
   url: URL;
   code: string | null;
@@ -90,7 +82,7 @@ export async function runAuthorization(
   browser: Browser,
   opts: { clientId: string; clientName: string; challenge: string; state: string; decision: 'allow' | 'deny' },
 ): Promise<Callback> {
-  await paceSignIns();
+  await paceSignIn();
   const context = await browser.newContext({ baseURL: E2E_BASE_URL, storageState: { cookies: [], origins: [] } });
   try {
     const page: Page = await context.newPage();

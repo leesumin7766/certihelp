@@ -42,3 +42,10 @@ export async function listSummaries(db: Db, userId: string, examId: number): Pro
     toSummary,
   );
 }
+
+/** Deletes a summary the user owns. Returns false when it does not exist or belongs to another user. */
+export async function deleteSummary(db: Db, userId: string, summaryId: number): Promise<boolean> {
+  if (!(await getSummary(db, userId, summaryId))) return false;
+  await db.execute({ sql: 'DELETE FROM summaries WHERE id = ?', args: [summaryId] });
+  return true;
+}
