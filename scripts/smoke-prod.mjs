@@ -16,7 +16,10 @@
 //
 // Uses @playwright/test from the workspace (same version as the E2E suite). It never prints the admin password.
 
-import { chromium, expect } from '@playwright/test';
+import { chromium, expect as baseExpect } from '@playwright/test';
+
+// Production pages can take several seconds (cold starts, database round trips), so wait longer than the 5 s default.
+const expect = baseExpect.configure({ timeout: 20_000 });
 import { createHash, randomBytes } from 'node:crypto';
 
 const BASE_URL = (process.env.BASE_URL ?? '').trim().replace(/\/+$/, '');

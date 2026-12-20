@@ -21,8 +21,9 @@ export const E2E_USER = {
 /** Cookies of E2E_USER, saved by global-setup and loaded by every test context. */
 export const E2E_STORAGE_STATE = resolve(here, '..', '.e2e', 'auth-state.json');
 /**
- * Admin account created by global-setup. The web server gets its email in ADMIN_EMAILS (playwright.config.ts), so
- * sign-up makes it an admin. Its cookies are saved separately and loaded only by the admin specs.
+ * Admin account created by global-setup. The web server gets its email in ADMIN_EMAILS (playwright.config.ts). Sign-up
+ * alone does not make it an admin (the email is unverified); global-setup verifies the email and signs in again, which
+ * is the session-time rule. Its cookies are saved separately and loaded only by the admin specs.
  */
 export const E2E_ADMIN = {
   name: 'E2E 관리자',
@@ -30,6 +31,28 @@ export const E2E_ADMIN = {
   password: 'e2e-admin-123',
 };
 export const E2E_ADMIN_STORAGE_STATE = resolve(here, '..', '.e2e', 'admin-state.json');
+/**
+ * An account whose email IS in ADMIN_EMAILS but which signs up with email/password, so it is unverified. TC-ADMIN-04
+ * checks it stays a user; TC-ADMIN-05 verifies the email (as a Google sign-in would) and checks the next sign-in makes it
+ * an admin. Not created by global-setup.
+ */
+export const E2E_LISTED_UNVERIFIED = {
+  name: 'E2E 목록 계정',
+  email: 'e2e-listed@certihelp.test',
+  password: 'e2e-listed-123',
+};
+/**
+ * A listed account that signs up with a password and then links Google. The link itself cannot be run here (Google
+ * is not reached), so TC-ADMIN-06 writes the account row a completed link leaves behind, then signs in for real.
+ */
+export const E2E_LISTED_LINKED = {
+  name: 'E2E 연결 계정',
+  email: 'e2e-linked@certihelp.test',
+  password: 'e2e-linked-123',
+};
+/** Dummy Google OAuth client. Google itself is never reached: specs intercept accounts.google.com. */
+export const E2E_GOOGLE_CLIENT_ID = 'e2e-google-client-id.apps.googleusercontent.com';
+export const E2E_GOOGLE_CLIENT_SECRET = 'e2e-google-client-secret';
 /** Mock Anthropic API (e2e/mock-anthropic.mjs). The web server points ANTHROPIC_BASE_URL here. */
 export const MOCK_ANTHROPIC_PORT = 3199;
 export const MOCK_ANTHROPIC_URL = `http://localhost:${MOCK_ANTHROPIC_PORT}`;

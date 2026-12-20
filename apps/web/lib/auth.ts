@@ -4,8 +4,19 @@ import { APIError } from 'better-auth/api';
 import { admin, jwt } from 'better-auth/plugins';
 import { oauthProvider } from '@better-auth/oauth-provider';
 import { createClient, type Client } from '@libsql/client';
-import { claimOrphanExams, countAdmins, deleteUserData, getUserRole, listUsers } from '@certihelp/core';
+import {
+  claimOrphanExams,
+  countAdmins,
+  deleteUserData,
+  getUserRole,
+  isListedAdminEmail,
+  listUsers,
+  promoteIfListed,
+  verifyEmailIfGoogleLinked,
+} from '@certihelp/core';
 import { getDb, getDbConfig } from './db';
+import { googleOAuthConfig } from './google';
+import { ACCOUNT_LINKING_OPTIONS, adminRoleForNewUser, socialProvidersFor } from './auth-options';
 import { LibsqlDialect } from './libsql-dialect';
 
 /**
@@ -39,8 +50,10 @@ export function mcpResourceUrl(): string {
 export const MCP_SCOPES = ['openid', 'profile', 'email', 'offline_access'] as const;
 
 /**
- * Accounts whose email is in ADMIN_EMAILS (comma-separated, optional) get the admin role when they sign up. Other
- * roles are changed on the /admin page. Read at request time, so a change takes effect on the next sign-up.
+ * Accounts whose email is in ADMIN_EMAILS (comma-separated, optional) become admins, but only with a VERIFIED email
+ * (Google sign-ins verify it; email/password sign-ups do not). The rule runs when the account is created and again
+ * when a session is created, so adding an address to the list and signing in with Google is enough. Admins are never
+ * demoted automatically; other roles are changed on the /admin page.
  */
 export function adminEmailsFromEnv(): string[] {
   return (process.env.ADMIN_EMAILS ?? '')
@@ -81,6 +94,10 @@ function createAuth() {
     baseURL: publicOrigin(),
     secret: resolveSecret(),
     database: { dialect: new LibsqlDialect(openAuthClient), type: 'sqlite' },
+    // Google (only with GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET). Callback: <origin>/api/auth/callback/google.
+    socialProviders: socialProvidersFor(googleOAuthConfig()),
+    // Implicit linking off, explicit linking from /settings only (lib/auth-options.ts explains the values).
+    account: { accountLinking: ACCOUNT_LINKING_OPTIONS },
     // Client IP for rate limiting: Vercel sets x-vercel-forwarded-for itself (clients cannot spoof it);
     // x-forwarded-for is only the fallback for local runs and E2E.
     advanced: { ipAddress: { ipAddressHeaders: ['x-vercel-forwarded-for', 'x-forwarded-for'] } },
@@ -130,14 +147,38 @@ function createAuth() {
       user: {
         create: {
           before: async (user) => {
-            if (!adminEmailsFromEnv().includes(user.email.toLowerCase())) return;
-            return { data: { ...user, role: 'admin' } };
+            const adminEmails = adminEmailsFromEnv();
+            const role = adminRoleForNewUser({ email: user.email, emailVerified: Boolean(user.emailVerified) }, adminEmails);
+            if (role === 'admin') return { data: { ...user, role } };
+            if (isListedAdminEmail(user.email, adminEmails)) {
+              // Listed but unverified (email/password): stays a user. Google sign-ups arrive verified.
+              console.warn(
+                '[auth] ADMIN_EMAILS에 있는 주소지만 이메일이 인증되지 않아 사용자로 가입했습니다. Google로 로그인하면 관리자가 됩니다.',
+              );
+            }
+            return;
           },
           after: async (user) => {
             // Exams created before accounts existed have no owner. A single-user install keeps its data by
             // giving them to the first account. Later sign-ups start empty.
             const db = await getDb();
             if ((await listUsers(db)).length === 1) await claimOrphanExams(db, user.id);
+          },
+        },
+      },
+      session: {
+        create: {
+          // Runs for every new session (sign-in, sign-up, Google callback). The rows of this sign-in are committed by then.
+          after: async (session) => {
+            const db = await getDb();
+            // A linked Google account proves the email (linking needs Google's verified address): mark the account.
+            await verifyEmailIfGoogleLinked(db, session.userId);
+            const adminEmails = adminEmailsFromEnv();
+            if (adminEmails.length === 0) return;
+            const result = await promoteIfListed(db, session.userId, adminEmails);
+            if (result === 'unverified') {
+              console.warn('[auth] ADMIN_EMAILS에 있는 계정이 이메일 미인증 상태라 관리자가 되지 않았습니다.');
+            }
           },
         },
       },

@@ -63,7 +63,8 @@ $bytes = New-Object byte[] 32
 | `TURSO_AUTH_TOKEN` | 1단계의 토큰 |
 | `BETTER_AUTH_SECRET` | 2단계의 키 |
 | `BETTER_AUTH_URL` | (선택) 배포 주소. 예: `https://certihelp.example.com`. 끝에 `/`를 붙이지 않습니다. |
-| `ADMIN_EMAILS` | (선택) 관리자로 가입시킬 이메일을 쉼표로 구분해 적습니다. 예: `me@example.com`. 가입할 때만 적용되며, 이미 가입한 계정은 웹의 `/admin` 페이지에서 바꿉니다. |
+| `ADMIN_EMAILS` | (선택) 관리자로 만들 이메일을 쉼표로 구분해 적습니다. 예: `me@example.com`. **이메일이 인증된 계정**(Google로 로그인한 계정)에만 적용되며, 이메일·비밀번호로 가입한 계정에는 적용되지 않습니다. 자세한 내용은 아래 9단계. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | (선택) Google 로그인. 두 값을 모두 넣어야 "Google로 계속하기" 버튼이 나옵니다. 설정 방법은 [9. Google 로그인 설정](#9-google-로그인-설정-선택) |
 
 `BETTER_AUTH_URL`을 비워 두면 Vercel의 운영 도메인(예: `https://certihelp.vercel.app`)을 자동으로 씁니다. 그래서 첫 배포에는 넣지 않아도 됩니다. **커스텀 도메인**을 연결했거나 주소를 고정하고 싶을 때만 넣고, **Deployments → Redeploy**로 다시 배포하세요.
 
@@ -146,3 +147,107 @@ Claude Desktop은 claude.ai와 같은 커넥터 목록을 씁니다. 데스크�
 | 커넥터가 "인증 실패"라고 함 | `https://<배포 도메인>/.well-known/oauth-protected-resource`의 `resource` 값이 `https://<배포 도메인>/api/mcp`와 같은지 확인. 다르면 `BETTER_AUTH_URL`을 고치고 재배포한 뒤 커넥터를 다시 추가. |
 | `check-deploy.mjs`의 FAIL 항목 | 실패 문구를 보고 위 항목을 확인. `GET /`이 500이면 환경 변수, 401 항목이 실패하면 배포 주소와 `/api/mcp` 경로를 확인. |
 | 회원가입은 되는데 데이터가 안 보임 | 다른 계정으로 로그인했는지 확인. 데이터는 계정별로 나뉩니다. |
+
+## 9. Google 로그인 설정 (선택)
+
+Google 계정으로 가입하고 로그인할 수 있게 합니다. `GOOGLE_CLIENT_ID`와 `GOOGLE_CLIENT_SECRET`을 **둘 다** 넣은 배포에서만 "Google로 계속하기" 버튼이 보입니다. 둘 중 하나라도 없으면 버튼도, 설정의 "Google 계정 연결"도 나오지 않고 나머지는 그대로 동작합니다.
+
+이 절의 콘솔 화면 이름은 2026년 말 기준입니다. Google 콘솔은 **Google Auth Platform**(Branding, Audience, Clients 메뉴)으로 바뀌었습니다. 예전 화면은 **APIs & Services → OAuth consent screen**과 **Credentials**입니다. 두 화면의 설정 항목은 같습니다.
+
+### 9-1. 프로젝트 만들기
+
+1. [Google Cloud Console](https://console.cloud.google.com)에 본인 Google 계정으로 들어갑니다.
+2. 상단의 프로젝트 선택 메뉴 → **새 프로젝트** → 이름 `certihelp` → **만들기**. 만든 뒤 그 프로젝트가 선택되어 있는지 확인합니다.
+
+### 9-2. 동의 화면 (OAuth consent screen)
+
+**Google Auth Platform 화면** 기준:
+
+1. 왼쪽 메뉴 **Google Auth Platform → 시작하기**(또는 Branding)에서 다음을 입력합니다.
+   - 앱 이름: `CertiHelp`
+   - 사용자 지원 이메일: 본인 Gmail
+   - 개발자 연락처 이메일: 본인 Gmail
+   - 저장 후 약관에 동의합니다.
+2. **Audience**(대상) 메뉴에서 사용자 유형을 **External**(외부)로 고릅니다. Google Workspace 조직 계정만 쓸 거라면 Internal도 가능하지만, 이 가이드는 External을 기준으로 합니다.
+3. **Data Access**(데이터 액세스) → **Add or remove scopes**(범위 추가 또는 삭제)에서 다음 세 가지를 고르고 저장합니다.
+   - `openid`
+   - `.../auth/userinfo.email` (이메일 주소, 화면에는 `email`로 보일 수 있음)
+   - `.../auth/userinfo.profile` (프로필, 화면에는 `profile`로 보일 수 있음)
+   이 세 범위는 민감하거나 제한된 범위가 아니므로 Google 검증 제출이 필요 없습니다.
+
+**예전 화면(APIs & Services) 기준:** **APIs & Services → OAuth consent screen**에서 User Type `External`, 앱 이름, 지원 이메일, 개발자 연락처를 입력하고, **Scopes** 단계에서 위 세 범위를 추가합니다.
+
+#### 게시 상태: 테스트 또는 프로덕션
+
+동의 화면에는 게시 상태가 있습니다.
+
+- **테스트(Testing)**: 등록한 **테스트 사용자**만 Google로 로그인할 수 있습니다(최대 100명). 개인 사용이라면 이것으로 충분합니다. 본인 Gmail을 테스트 사용자로 추가하세요.
+  - Audience 메뉴 → **Test users**(테스트 사용자) → **Add users**(사용자 추가) → 본인 Gmail 입력 → 저장.
+- **프로덕션(In production / Publish app)**: 누구나 로그인합니다. 위 세 범위만 쓰므로 **앱 게시** 버튼을 누르면 됩니다. 검증 제출은 필요 없습니다.
+
+테스트 상태에서 다른 사람이 로그인하면 `access_denied` 또는 "액세스 차단됨" 화면이 나옵니다. 그 경우 테스트 사용자로 추가하거나 게시하세요.
+
+### 9-3. OAuth 클라이언트 ID 만들기
+
+1. 왼쪽 메뉴 **Clients**(클라이언트) → **Create client**(클라이언트 만들기). 예전 화면은 **Credentials → Create credentials → OAuth client ID**입니다.
+2. **Application type**(애플리케이션 유형): **Web application**(웹 애플리케이션). 이름은 `CertiHelp web`처럼 적습니다.
+3. **Authorized JavaScript origins**(승인된 JavaScript 원본)에 추가합니다.
+   - `https://certihelp.vercel.app`
+   - `http://localhost:3000` (로컬 개발용)
+4. **Authorized redirect URIs**(승인된 리디렉션 URI)에 추가합니다. **이 주소가 정확히 맞아야 합니다.**
+   - `https://certihelp.vercel.app/api/auth/callback/google`
+   - `http://localhost:3000/api/auth/callback/google` (로컬 개발용)
+   - 커스텀 도메인을 쓴다면 그 주소도 추가합니다. 주소는 `BETTER_AUTH_URL`(또는 Vercel 운영 도메인)과 같은 origin이어야 하며, 끝에 `/`를 붙이지 않습니다.
+5. **만들기**를 누르면 **Client ID**와 **Client secret**이 나옵니다. 두 값을 안전한 곳에 복사해 둡니다. Client secret은 비밀번호와 같으니 저장소나 문서에 적지 마세요.
+
+### 9-4. Vercel 환경 변수 넣고 다시 배포
+
+1. Vercel 프로젝트 → **Settings → Environment Variables**에 추가합니다.
+
+| 이름 | 값 | 비고 |
+|---|---|---|
+| `GOOGLE_CLIENT_ID` | 9-3의 Client ID | |
+| `GOOGLE_CLIENT_SECRET` | 9-3의 Client secret | Sensitive 옵션을 켭니다 |
+| `ADMIN_EMAILS` | 본인 Gmail | 이미 값이 있으면 쉼표로 이어 적습니다. 예: `a@gmail.com,me@gmail.com` |
+
+2. 환경 변수는 **다시 배포해야 반영**됩니다. **Deployments**에서 가장 최근 배포의 `⋯` → **Redeploy**를 누릅니다.
+3. 배포가 끝나면 `https://certihelp.vercel.app/sign-in`에 **Google로 계속하기** 버튼이 보이는지 확인합니다.
+
+로컬에서 해 보려면 같은 두 값을 환경 변수로 넘기세요. `BETTER_AUTH_URL`을 비우면 `http://localhost:3000`을 씁니다.
+
+```bash
+GOOGLE_CLIENT_ID=... GOOGLE_CLIENT_SECRET=... npm run dev
+```
+
+### 9-5. 내 계정을 관리자로 만들기
+
+**방법 A: Google로 로그인하면 자동으로 관리자 (권장)**
+
+1. `ADMIN_EMAILS`에 본인 Gmail을 넣고 재배포합니다(9-4).
+2. 배포 주소의 로그인 화면에서 **Google로 계속하기** → 본인 Gmail을 고릅니다. 처음이면 그대로 가입됩니다.
+3. 로그인이 끝나면 상단에 **관리 페이지** 메뉴가 보입니다. 보이면 완료입니다.
+
+관리자 권한은 **로그인할 때마다 확인**됩니다. 그래서 `ADMIN_EMAILS`에 추가한 뒤 로그인만 다시 하면 됩니다. 이미 관리자인 계정은 목록에서 빠져도 **강등되지 않습니다**. 권한을 내리려면 `/admin`에서 바꾸세요.
+
+**방법 B: 다른 관리자가 `/admin`에서 올리기**
+
+이미 관리자가 있다면 `/admin` → 사용자 목록 → **역할 변경**으로 본인 계정을 관리자로 바꿀 수 있습니다.
+
+**이메일·비밀번호로 먼저 가입한 계정이 있다면**
+
+- 이메일로 만든 계정은 이메일이 인증되지 않았으므로, `ADMIN_EMAILS`에 있어도 **관리자가 되지 않습니다**(서버 로그에 안내가 남습니다). 이메일 가입은 주소 소유를 확인하지 않기 때문입니다.
+- 같은 Gmail로 Google 로그인을 시도하면 "이미 이메일·비밀번호로 가입된 주소입니다"라는 안내가 나옵니다. 이 경우 다음 순서로 합칩니다.
+  1. 이메일과 비밀번호로 로그인합니다.
+  2. **설정 → 계정 → Google 계정 연결**을 누르고 같은 Gmail로 Google 로그인합니다. 연결 시 Google 계정의 이메일이 이 계정의 이메일과 같아야 합니다.
+  3. 연결되면 이 계정은 이메일이 인증된 것으로 기록됩니다. 로그아웃한 뒤 Google로 다시 로그인하면 `ADMIN_EMAILS`에 있는 계정이 관리자가 됩니다.
+
+### 9-6. 문제 해결
+
+| 증상 | 원인과 해결 |
+|---|---|
+| 버튼이 보이지 않음 | 두 환경 변수 중 하나가 없거나 공백뿐입니다. 둘 다 넣고 Redeploy하세요. |
+| Google 화면에 `redirect_uri_mismatch` | 9-3의 Authorized redirect URI가 실제 주소와 다릅니다. `https`, 도메인, 끝의 `/?`를 확인하세요. 변경 뒤 몇 분 걸릴 수 있습니다. |
+| "액세스 차단됨" 또는 `access_denied` | 테스트 상태에서 테스트 사용자로 추가되지 않은 계정입니다. Audience에 추가하거나 앱을 게시하세요. |
+| "이미 이메일·비밀번호로 가입된 주소입니다" | 9-5의 "이메일·비밀번호로 먼저 가입한 계정이 있다면" 절차로 연결하세요. |
+| Google로 로그인했는데 관리 페이지가 없음 | `ADMIN_EMAILS`의 철자와 쉼표를 확인하고, 재배포 뒤 **로그아웃 → Google로 다시 로그인**하세요. 이메일로 가입한 계정이면 9-5를 보세요. |
+| 설정에서 "보안을 위해 다시 로그인" | Google로만 가입한 계정은 비밀번호가 없어, 계정 삭제 때 최근 로그인이 필요합니다. 로그아웃 후 Google로 다시 로그인한 뒤 삭제하세요. |

@@ -160,10 +160,10 @@ claude mcp add certihelp -- node apps/mcp/dist/index.js
 | `/attempts/[id]` | 채점 결과: 점수, 합격 여부, 문항별 정오와 해설 |
 | `/exams/[id]/wrong` | 오답노트: 틀린 문제만 다시 풀기 |
 | `/exams/[id]/summaries` | 요약본 목록·보기, PDF 다운로드 (브라우저 인쇄 기반). 요약본 화면에서 삭제 가능 |
-| `/sign-in`, `/sign-up` | 이메일·비밀번호 로그인과 회원가입. 모든 화면과 API는 로그인이 필요하며, 시험·응시·문제·요약본은 소유자만 볼 수 있음 |
+| `/sign-in`, `/sign-up` | 이메일·비밀번호 로그인과 회원가입. Google 설정이 있으면 "Google로 계속하기"가 위에 나옴. 모든 화면과 API는 로그인이 필요하며, 시험·응시·문제·요약본은 소유자만 볼 수 있음 |
 | `/consent` | 원격 MCP 연결 허용 화면 (OAuth 동의). 로그인된 사용자만 열림 |
-| `/settings` | 계정: 비밀번호 변경(다른 기기 로그인 해제), 계정 삭제(이메일·비밀번호 확인, 시험·문제·응시 기록 등 모든 데이터 함께 삭제). (선택) BYOK API 키 설정 — 키는 브라우저 localStorage에만 저장, 서버 DB에는 저장하지 않음 |
-| `/admin` | 관리자 전용 (그 외 사용자는 404). 사용자 수·시험 수·문제 수·응시 수 요약과 사용자 목록: 역할 변경(user↔admin), 삭제. 시험 내용은 보이지 않음(개수만). 상단 메뉴 이름은 "관리 페이지" |
+| `/settings` | 계정: Google 계정 연결(Google 설정이 있을 때), 비밀번호 변경(다른 기기 로그인 해제. Google로만 가입한 계정은 비밀번호가 없어 이 항목 대신 안내), 계정 삭제(비밀번호 확인, Google로만 가입한 계정은 이메일 입력과 최근 로그인으로 확인, 시험·문제·응시 기록 등 모든 데이터 함께 삭제). (선택) BYOK API 키 설정 — 키는 브라우저 localStorage에만 저장, 서버 DB에는 저장하지 않음 |
+| `/admin` | 관리자 전용 (그 외 사용자는 404). 사용자 수·시험 수·문제 수·응시 수 요약과 사용자 목록: 로그인 방식(Google·이메일), 역할 변경(user↔admin), 삭제. 시험 내용은 보이지 않음(개수만). 상단 메뉴 이름은 "관리 페이지" |
 
 ## 개발 순서 (로드맵)
 
@@ -178,6 +178,7 @@ claude mcp add certihelp -- node apps/mcp/dist/index.js
 | 5c. 원격 MCP | Streamable HTTP + OAuth(`@better-auth/oauth-provider`), claude.ai·ChatGPT 커넥터 연결 | TC-REMOTE-01~04 |
 | 6. 권한(admin/user) | Better Auth admin 플러그인. 관리자는 `/admin`에서 사용자 관리. 자기 권한·자기 계정 삭제 불가, 마지막 관리자 보호 | TC-AUTH-04~05, TC-ADMIN-01~03, TC-CORE-12 |
 | 7. 의미 검색 | 임베딩 기반 RAG (현재는 FTS5 키워드 검색) | 이후 진행 |
+| 9. Google 로그인 | Better Auth Google 소셜 로그인(환경 변수가 있을 때만), 암묵적 계정 연결 끔(명시적 연결만), 이메일 인증된 계정에만 ADMIN_EMAILS 적용, /admin 로그인 방식 열 | TC-GOOGLE-01, 02, 04, 05, TC-ADMIN-04~06 (Playwright), TC-GOOGLE-03, TC-GOOGLE-04, TC-ADMIN-09, TC-CORE-13~15 (Vitest). 실제 Google 왕복(로그인 콜백 전체)은 자동 검증 불가, 배포 후 직접 확인 필요 |
 
 ## 구현 플로우
 
@@ -254,10 +255,25 @@ claude mcp add certihelp -- node apps/mcp/dist/index.js
 - **TC-AUTH-04** 로그인하지 않은 방문자가 회원가입 링크로 가입하면 `/`에 도착하고 상단에 이름과 로그아웃이 보임
 - **TC-AUTH-05** 로그인 화면에서 로그인하면 `/`에 도착하고 상단에 이름과 로그아웃이 보임 (로그인 직후 이전 화면에 머무르던 문제 회귀 방지)
 
+### TC-GOOGLE (apps/web, Playwright + Vitest)
+Google은 실제로 열지 않습니다. E2E는 더미 `GOOGLE_CLIENT_ID`/`SECRET`으로 서버를 띄우고 `accounts.google.com` 요청을 가로챕니다.
+- **TC-GOOGLE-01** 로그인·회원가입 화면에 "Google로 계속하기"가 있고, 누르면 Google 인증 요청(`client_id`, `redirect_uri=…/api/auth/callback/google`, scope `openid email profile`, `state`, PKCE `S256`)으로 이동. `?error=account_not_linked`면 한국어 안내를 보임
+- **TC-GOOGLE-02** 원격 MCP 인증 흐름 중 Google 로그인을 누르면 서명된 `oauth_query`가 서버로 전달되고, Google `state` 아래에 그 인증 요청이 저장됨 (콜백이 이어서 처리). 콜백 자체는 Google 토큰 교환이 필요해 실행하지 않음
+- **TC-GOOGLE-03** Google 설정이 없으면 버튼·공급자가 없음. 두 값 중 하나만 있어도 꺼짐 (Vitest: `test/google-sign-in.test.ts`, `test/auth-options.test.ts`)
+- **TC-GOOGLE-04** 이메일 가입 계정이 있는 주소로 Google 로그인하면 자동 연결하지 않음(`disableImplicitLinking`). 설정에서 명시적으로 연결하는 것만 허용하고, Google 이메일이 계정 이메일과 같아야 함 (Vitest: 연결 옵션, E2E: 안내 문구)
+- **TC-GOOGLE-05** 이메일로 로그인한 사용자의 `/settings`에 "Google 계정 연결"이 있고, 누르면 Google 연결 요청(더미 `client_id`)으로 이동
+
 ### TC-ADMIN (apps/web, Playwright)
 - **TC-ADMIN-01** 관리자는 상단 "관리 페이지" 메뉴로 `/admin`에 들어가 요약과 사용자 표를 봄. 일반 사용자는 `/admin`이 404이고 관리자 API는 403
 - **TC-ADMIN-02** 관리자가 새 사용자를 관리자로 올렸다가 되돌림. 자기 자신의 역할은 버튼이 비활성화되고 API도 400
 - **TC-ADMIN-03** 시험·문제·응시가 있는 사용자를 관리자가 삭제하면 목록에서 사라지고, 그 사용자의 세션은 로그인 화면으로 보내지며 API는 401
+- **TC-ADMIN-04** `ADMIN_EMAILS`에 있지만 이메일·비밀번호로만 가입한(인증되지 않은) 계정은 로그인해도 사용자 그대로, `/api/admin/users`는 403
+- **TC-ADMIN-05** 같은 계정의 이메일을 인증 처리한 뒤 다시 로그인하면(세션 생성 시점) 관리자가 됨
+- **TC-ADMIN-06** 이메일로 가입한 뒤 Google 계정을 연결한(연결 행이 있는) 목록 계정은 다음 로그인에서 인증된 것으로 기록되고 관리자가 됨 (E2E는 연결 행을 직접 씀)
+- **TC-ADMIN-09** (Vitest, web) 새 계정의 관리자 규칙: 인증되고 목록에 있을 때만 관리자 (`test/auth-options.test.ts`)
+- **TC-CORE-13** (Vitest, core) `promoteIfListed`: 인증+목록 → 관리자, 미인증 → 그대로, 목록 밖 → 그대로, 이미 관리자 → 강등 없음, 대소문자·공백 무시
+- **TC-CORE-14** (Vitest, core) 로그인 방식 매핑: credential → 이메일, google → Google, 둘 다 → 둘 다
+- **TC-CORE-15** (Vitest, core) Google 연결 행이 있는 미인증 계정은 이메일 인증으로 기록됨 (비밀번호만 있으면 그대로)
 
 ### TC-MANAGE (apps/web, Playwright: 콘텐츠 관리, 소유자만)
 - **TC-MANAGE-01** 시험 정보(이름, 과목, 제한시간, 합격 점수)를 수정하면 대시보드와 시험 목록에 반영
@@ -307,7 +323,8 @@ npm run dev        # 웹: http://localhost:3000
 | `TURSO_DATABASE_URL` | 원격 Turso DB 주소 (`libsql://...`). 설정하면 로컬 파일 대신 사용 |
 | `TURSO_AUTH_TOKEN` | Turso 인증 토큰 (원격 DB일 때 필요) |
 | `BETTER_AUTH_SECRET` | 로그인 세션 서명 키. 배포(Vercel)에서는 필수, 개발 환경에서는 없으면 고정 개발용 키를 씁니다 (경고 출력) |
-| `ADMIN_EMAILS` | (선택) 쉼표로 구분한 이메일 목록. 가입할 때 이 이메일이면 관리자 권한을 받음. 이미 있는 계정의 권한은 바꾸지 않으며, 이후 권한 변경은 `/admin`에서 함 |
+| `ADMIN_EMAILS` | (선택) 쉼표로 구분한 이메일 목록. **이메일이 인증된 계정**(Google 로그인)이 이 목록에 있으면 관리자가 됨. 로그인할 때마다 확인하며 관리자는 강등하지 않음. 이메일·비밀번호로 가입한 계정은 인증되지 않아 해당 없음. 이후 권한 변경은 `/admin`에서 함 |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | (선택) Google 로그인. **둘 다** 있어야 "Google로 계속하기"와 설정의 "Google 계정 연결"이 나옴. 없으면 Google 기능만 빠지고 나머지는 그대로 동작. 콘솔 설정은 [`docs/DEPLOY.md`](docs/DEPLOY.md) 9단계 |
 | `BETTER_AUTH_URL` | 웹 앱의 주소. 기본 `http://localhost:3000`. 원격 MCP의 발급자·토큰 대상 주소가 되므로 배포에서 비워 두면 Vercel 운영 도메인(`VERCEL_PROJECT_PRODUCTION_URL`)을 씀. 커스텀 도메인이면 직접 설정 |
 
 우선순위: `CERTIHELP_DB_URL` → `TURSO_DATABASE_URL` → `CERTIHELP_DB`(이전 버전의 파일 경로, 그대로 동작) → 기본 파일.

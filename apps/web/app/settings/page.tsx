@@ -1,3 +1,6 @@
+import { getLoginMethods } from '@certihelp/core';
+import { getDb } from '@/lib/db';
+import { isGoogleConfigured } from '@/lib/google';
 import { requireUser } from '@/lib/session';
 import { AccountSection } from './account-section';
 import { SettingsForm } from './settings-form';
@@ -8,6 +11,7 @@ export const metadata = { title: '설정 · CertiHelp' };
 
 export default async function SettingsPage() {
   const user = await requireUser();
+  const methods = await getLoginMethods(await getDb(), user.id);
   return (
     <div className="mx-auto max-w-2xl space-y-10">
       <div>
@@ -17,7 +21,12 @@ export default async function SettingsPage() {
         </p>
       </div>
 
-      <AccountSection email={user.email} />
+      <AccountSection
+        email={user.email}
+        hasPassword={methods.email}
+        googleEnabled={isGoogleConfigured()}
+        googleLinked={methods.google}
+      />
 
       <section aria-labelledby="byok-info" className="space-y-2 rounded-lg border border-slate-200 bg-white p-5 text-sm text-slate-700">
         <h2 id="byok-info" className="font-semibold text-slate-900">
