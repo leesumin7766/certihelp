@@ -237,6 +237,10 @@ const MIGRATIONS: Migration[] = [
   async (t) => {
     await t.executeMultiple(V8_SQL);
   },
+  // v9, qnet-sync step (docs/DESIGN-dashboard.md section 4, D2): the official schedule sync. Guarded, so it can run on any
+  // database regardless of other migrations: adds exam_sessions.extra_reg_windows when missing, then sets the Q-Net
+  // grade keys of the three IT engineer certifications where they are still NULL (admin values are never overwritten).
+  migrateQnetSyncStep,
 ];
 
 const V8_SQL = `
@@ -253,6 +257,24 @@ const V8_SQL = `
     created_at TEXT NOT NULL
   );
 `;
+
+const QNET_SOURCE_CODE_BACKFILL: [slug: string, sourceCode: string][] = [
+  ['info-processing-engineer', 'T:기사'],
+  ['info-processing-industrial-engineer', 'T:산업기사'],
+];
+
+async function migrateQnetSyncStep(t: Transaction): Promise<void> {
+  const cols = (await t.execute('PRAGMA table_info(exam_sessions)')).rows;
+  if (!cols.some((c) => c.name === 'extra_reg_windows')) {
+    await t.execute('ALTER TABLE exam_sessions ADD COLUMN extra_reg_windows TEXT');
+  }
+  for (const [slug, sourceCode] of QNET_SOURCE_CODE_BACKFILL) {
+    await t.execute({
+      sql: 'UPDATE certifications SET source_code = ? WHERE slug = ? AND source_code IS NULL',
+      args: [sourceCode, slug],
+    });
+  }
+}
 
 const V7_SQL = `
   CREATE TABLE IF NOT EXISTS certifications (

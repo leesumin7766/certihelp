@@ -1,7 +1,14 @@
 import Link from 'next/link';
 import { CalendarPlus, ExternalLink } from 'lucide-react';
 import type { ScheduledSession } from '@certihelp/core';
-import { REG_STATUS_LABEL, formatDate, registrationPeriod, sessionLabel } from '@/lib/schedule-labels';
+import {
+  REG_STATUS_LABEL,
+  extraRegLabel,
+  formatDate,
+  registrationPeriod,
+  sessionLabel,
+  syncSourceName,
+} from '@/lib/schedule-labels';
 import { announcementUrl, checkedLabel, dDayOf, registrationCountdown } from '@/lib/schedule-view';
 import { REG_STATUS_BADGE_CLASS } from '@/lib/event-style';
 import { closingSoon } from '@/lib/calendar-grid';
@@ -37,7 +44,7 @@ export function SourceLine({ session }: { session: ScheduledSession }) {
           rel="noopener noreferrer"
           className={`rounded text-indigo-700 underline underline-offset-2 hover:no-underline ${FOCUS_RING}`}
         >
-          공식 공고 보기
+          {syncSourceName(session.source) ?? '공식 공고 보기'}
         </a>
       ) : (
         '없음'
@@ -98,7 +105,12 @@ export function SessionCard({
       <dl className="grid gap-2 text-[14px] sm:grid-cols-2">
         <div>
           <dt className="t-meta">접수 기간</dt>
-          <dd className="text-slate-800">{registrationPeriod(session)}</dd>
+          <dd className="text-slate-800">
+            {registrationPeriod(session)}
+            {extraRegLabel(session.extraRegWindows) && (
+              <span className="t-meta block">{extraRegLabel(session.extraRegWindows)}</span>
+            )}
+          </dd>
         </div>
         <div>
           <dt className="t-meta">시험일</dt>

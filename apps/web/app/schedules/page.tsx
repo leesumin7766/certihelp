@@ -12,7 +12,7 @@ import {
 import { getDb } from '@/lib/db';
 import { getCurrentUser } from '@/lib/session';
 import { getFavoriteCertIds } from '@/lib/favorites';
-import { REG_STATUS_LABEL, formatDate, registrationPeriod, sessionLabel } from '@/lib/schedule-labels';
+import { REG_STATUS_LABEL, extraRegLabel, formatDate, registrationPeriod, sessionLabel } from '@/lib/schedule-labels';
 import { dDayOf, registrationCountdown, toCalSession } from '@/lib/schedule-view';
 import { eventsOnDay } from '@/lib/calendar-events';
 import { monthKey, parseMonthParam, closingSoon } from '@/lib/calendar-grid';
@@ -307,7 +307,12 @@ function ScheduleRow({
           <span className={`t-num mt-1 block whitespace-nowrap text-[13px] ${soon ? 'text-rose-700' : 'text-indigo-700'}`}>{countdown}</span>
         )}
       </td>
-      <td className="whitespace-nowrap px-4 py-3 text-slate-700">{registrationPeriod(s)}</td>
+      <td className="whitespace-nowrap px-4 py-3 text-slate-700">
+        {registrationPeriod(s)}
+        {extraRegLabel(s.extraRegWindows) && (
+          <span className="block text-xs text-slate-500">{extraRegLabel(s.extraRegWindows)}</span>
+        )}
+      </td>
       <td className="whitespace-nowrap px-4 py-3 text-slate-700">
         {formatDate(s.examStart)} <span className="t-num text-[13px] text-slate-900">({dDayOf(s.examStart, today)})</span>
       </td>

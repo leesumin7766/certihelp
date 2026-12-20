@@ -309,6 +309,12 @@ export interface Certification {
   updatedAt: string;
 }
 
+/** A registration window (YYYY-MM-DD). Used for 추가 접수: a later window after the main one. */
+export interface RegWindow {
+  start: string;
+  end: string;
+}
+
 export interface ExamSession {
   id: number;
   certId: number;
@@ -323,6 +329,8 @@ export interface ExamSession {
   source: CertSource;
   sourceUrl: string | null;
   checkedAt: string | null;
+  /** Extra registration windows (추가 접수) reported by the sync; empty when there are none. */
+  extraRegWindows: RegWindow[];
 }
 
 /** An exam session with its certification (what the schedule pages show). */

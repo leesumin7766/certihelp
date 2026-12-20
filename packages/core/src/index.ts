@@ -16,3 +16,5 @@ export * from './repo/stats';
 export * from './repo/favorites';
 export * from './repo/calendar';
 export * from './ics';
+export * from './qnet';
+export * from './repo/sync';
