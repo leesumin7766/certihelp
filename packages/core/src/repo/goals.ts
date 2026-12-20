@@ -1,6 +1,7 @@
 import type { Transaction } from '@libsql/client';
 import { type Db, withTx } from '../db';
 import { daysBetween } from '../date';
+import { goalTarget, studyProgress, type StudyProgress } from '../progress';
 import { type Certification, type ExamSession, type Goal, GOAL_STATUSES, type GoalStatus, GoalInput } from '../schema';
 import { all, nowIso, parseOrThrow } from './util';
 import { getCertificationBySlug } from './certifications';
@@ -39,6 +40,11 @@ export interface GoalView extends Goal {
   exam: { name: string; questionCount: number } | null;
   /** Distinct questions of the linked study space answered at least once (0 without a study space). */
   answeredCount: number;
+  /**
+   * Coverage against the goal's target (3 × the certification's question count, 100 when unknown). Without a study
+   * space the bank is empty and the progress is 0 of the target.
+   */
+  progress: StudyProgress;
 }
 
 /**
@@ -107,6 +113,7 @@ interface GoalViewRow extends GoalRow {
   c_slug: string;
   c_name: string;
   c_cert_id: number;
+  c_question_count: number | null;
   s_year: number | null;
   s_round: number | null;
   s_stage: string | null;
@@ -120,7 +127,7 @@ interface GoalViewRow extends GoalRow {
 export async function listGoals(db: Db, userId: string, today: string): Promise<GoalView[]> {
   const rows = await all<GoalViewRow>(
     db,
-    `SELECT g.*, c.slug AS c_slug, c.name AS c_name, c.id AS c_cert_id,
+    `SELECT g.*, c.slug AS c_slug, c.name AS c_name, c.id AS c_cert_id, c.question_count AS c_question_count,
             s.year AS s_year, s.round AS s_round, s.stage AS s_stage, s.exam_start AS s_exam_start,
             e.name AS e_name,
             (SELECT COUNT(*) FROM questions q WHERE q.exam_id = g.exam_id) AS question_count,
@@ -144,6 +151,11 @@ export async function listGoals(db: Db, userId: string, today: string): Promise<
     daysLeft: daysBetween(today, r.target_date),
     exam: r.exam_id === null || r.e_name === null ? null : { name: r.e_name, questionCount: Number(r.question_count ?? 0) },
     answeredCount: Number(r.answered_count ?? 0),
+    progress: studyProgress(
+      Number(r.answered_count ?? 0),
+      Number(r.question_count ?? 0),
+      goalTarget(r.c_question_count),
+    ),
   }));
 }
 

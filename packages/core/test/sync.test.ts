@@ -284,8 +284,8 @@ describe('TC-SYNC-04 official schedule sync', () => {
     await db.execute(
       "UPDATE certifications SET source_code = 'ADMIN:X' WHERE slug = 'info-processing-craftsman'",
     );
-    const last = await db.execute('SELECT MAX(version) AS v FROM _migrations');
-    await db.execute({ sql: 'DELETE FROM _migrations WHERE version = ?', args: [Number(last.rows[0].v)] });
+    // v9 is the qnet-sync step (v10 comes after it and is untouched).
+    await db.execute({ sql: 'DELETE FROM _migrations WHERE version = ?', args: [9] });
 
     await migrate(db);
     const eng = await getCertificationBySlug(db, 'info-processing-engineer');

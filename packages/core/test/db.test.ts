@@ -26,11 +26,11 @@ describe('db', () => {
       String(r.name),
     );
     for (const t of TABLES) expect(names).toContain(t);
-    expect(await appliedVersions(db)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(await appliedVersions(db)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
 
     await migrate(db);
     await migrate(db);
-    expect(await appliedVersions(db)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(await appliedVersions(db)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     db.close();
   });
 
@@ -45,10 +45,10 @@ describe('db', () => {
     await db.execute('DELETE FROM _migrations WHERE version = 6');
     const seeded = await createTestUser(db, 'admin@certihelp.test', 'Seed Admin');
     const other = await createTestUser(db, 'other@test.dev', 'Other');
-    expect(await appliedVersions(db)).toEqual([1, 2, 3, 4, 5, 7, 8, 9]);
+    expect(await appliedVersions(db)).toEqual([1, 2, 3, 4, 5, 7, 8, 9, 10]);
 
     await migrate(db);
-    expect(await appliedVersions(db)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(await appliedVersions(db)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     expect(await getUserRole(db, seeded)).toBe('admin');
     expect(await getUserRole(db, other)).toBe('user');
 
@@ -60,7 +60,7 @@ describe('db', () => {
     // Running the step again by hand (columns already exist) is a no-op for the ALTER statements.
     await db.execute('DELETE FROM _migrations WHERE version = 6');
     await expect(migrate(db)).resolves.toBeUndefined();
-    expect(await appliedVersions(db)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(await appliedVersions(db)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     db.close();
   });
 
@@ -144,12 +144,12 @@ describe('db', () => {
       const col = (await db.execute('PRAGMA table_info(attempts)')).rows.find((c) => c.name === 'abandoned');
       expect(col).toBeDefined();
       expect(String(col!.dflt_value)).toBe('0');
-      expect(await appliedVersions(db)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+      expect(await appliedVersions(db)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
       const listed = await listAttempts(db, uid, examId);
       expect(listed.map((a) => a.id)).toEqual([attemptId]);
       expect(listed[0].abandoned).toBe(false);
       await migrate(db); // re-running on the upgraded file is a no-op
-      expect(await appliedVersions(db)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+      expect(await appliedVersions(db)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
       db.close();
     });
 
@@ -157,7 +157,7 @@ describe('db', () => {
       // v2 is not safe to re-run blindly (ALTER TABLE ADD COLUMN would fail), so the bootstrap must skip it.
       const { url, examId, attemptId, uid } = await makeLegacyFile(2);
       const db = await openDb({ url });
-      expect(await appliedVersions(db)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+      expect(await appliedVersions(db)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
       expect((await listAttempts(db, uid, examId)).map((a) => a.id)).toEqual([attemptId]);
       db.close();
     });

@@ -16,6 +16,11 @@ export interface GoalCardData {
   examId: number | null;
   examName: string | null;
   questionCount: number;
+  /** Distinct questions answered at least once, and the goal's target (3× the certification's questions). */
+  answered: number;
+  target: number;
+  /** The bank is smaller than the target: show the add-questions hint. */
+  bankShort: boolean;
 }
 
 const STATUS_BADGE: Record<GoalStatus, string> = {
@@ -83,6 +88,16 @@ export function GoalCard({ goal }: { goal: GoalCardData }) {
       {goal.examId !== null && (
         <p className="text-sm text-slate-600">
           학습 공간 <span className="font-medium text-slate-900">{goal.examName}</span> · 문제 {goal.questionCount}개
+        </p>
+      )}
+      <p className="t-num text-sm text-slate-800" data-testid="goal-progress">
+        푼 문제 {goal.answered} / 목표 {goal.target}
+      </p>
+      {goal.bankShort && goal.examId !== null && (
+        <p className="text-sm">
+          <Link href={`/exams/${goal.examId}`} className="font-medium text-indigo-700 hover:underline">
+            문제를 더 추가하면 실전처럼 연습할 수 있어요
+          </Link>
         </p>
       )}
       <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">

@@ -1,8 +1,9 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { countBySubject, getExam, getSubjectStats, listAttempts, listQuestions } from '@certihelp/core';
+import { countBySubject, effectivePassRule, getAttemptResult, getExam, getSubjectStats, listAttempts, listQuestions } from '@certihelp/core';
 import { getDb } from '@/lib/db';
 import { formatDateTime, formatPercent, MODE_LABEL } from '@/lib/format';
+import { ruleShort, verdictOf } from '@/lib/pass-view';
 import { parseId } from '@/lib/http';
 import { ExamManage } from './exam-manage';
 import { GeneratePanel } from './generate-panel';
@@ -39,11 +40,23 @@ export default async function ExamDashboardPage({ params }: { params: Promise<{ 
   const examId = parseId((await params).id);
   const db = await getDb();
   const exam = examId === null ? null : await getExam(db, userId, examId);
+  const passRule = exam ? (await effectivePassRule(db, exam.id)).rule : null;
   if (!exam || examId === null) notFound();
 
   const stats = await getSubjectStats(db, userId, examId);
   const questionCount = (await countBySubject(db, userId, examId)).reduce((sum, r) => sum + r.count, 0);
   const attempts = await listAttempts(db, userId, examId, 10);
+  // Finished attempts carry their verdict: stored when they finished, judged now for older ones.
+  const verdicts = new Map(
+    await Promise.all(
+      attempts
+        .filter((a) => a.finishedAt !== null && !a.abandoned && a.score !== null)
+        .map(async (a) => {
+          const r = (await getAttemptResult(db, userId, a.id))!;
+          return [a.id, r.judgement ? verdictOf(r.judgement, r.rule) : null] as const;
+        }),
+    ),
+  );
   const questions = await listQuestions(db, userId, examId, { limit: 500 });
 
   const modes = [
@@ -67,8 +80,8 @@ export default async function ExamDashboardPage({ params }: { params: Promise<{ 
             {exam.name}
           </h1>
           <p className="mt-2 text-sm text-slate-600">
-            과목 {exam.subjects.length > 0 ? exam.subjects.join(', ') : '미지정'} · 제한시간 {exam.timeLimitMin}분 · 합격{' '}
-            {exam.passScore}점 · 문제{' '}
+            과목 {exam.subjects.length > 0 ? exam.subjects.join(', ') : '미지정'} · 제한시간 {exam.timeLimitMin}분 ·{' '}
+            {passRule ? ruleShort(passRule) : `합격 ${exam.passScore}점`} · 문제{' '}
             <span data-testid="question-count" className="font-semibold text-slate-900">
               {questionCount}
             </span>
@@ -165,7 +178,19 @@ export default async function ExamDashboardPage({ params }: { params: Promise<{ 
                     이어서 풀기
                   </Link>
                 ) : (
-                  <span className="text-slate-600">{`${a.score}점 (${a.correct}/${a.total})`}</span>
+                  <span className="flex items-center gap-2 text-slate-600">
+                    {`${a.score}점 (${a.correct}/${a.total})`}
+                    {verdicts.get(a.id) && (
+                      <span
+                        data-testid="recent-verdict"
+                        className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                          verdicts.get(a.id)!.tone === 'pass' ? 'bg-emerald-600 text-white' : 'bg-red-600 text-white'
+                        }`}
+                      >
+                        {verdicts.get(a.id)!.label}
+                      </span>
+                    )}
+                  </span>
                 )}
               </li>
             ))}

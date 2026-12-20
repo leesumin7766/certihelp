@@ -113,9 +113,12 @@ export function TodayStrip({
   const goal = goals.find((g) => g.daysLeft >= 0) ?? goals[0] ?? null;
   const questionCount = goal?.exam?.questionCount ?? 0;
   const answered = goal?.answeredCount ?? 0;
-  const remaining = Math.max(0, questionCount - answered);
-  const quota = goal && goal.exam ? dailyQuota(remaining, goal.daysLeft) : 0;
-  const progress = questionCount > 0 ? (answered / questionCount) * 100 : 0;
+  // Progress and the daily quota are measured against the goal's target (3× the certification's questions), not the bank.
+  const target = goal?.progress.target ?? 0;
+  const toTarget = Math.max(0, target - answered);
+  const bankLeft = Math.max(0, questionCount - answered);
+  const quota = goal && goal.exam ? dailyQuota(toTarget, goal.daysLeft) : 0;
+  const progressPct = (goal?.progress.ratio ?? 0) * 100;
 
   return (
     <div data-testid="today-strip" className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1 md:mx-0 md:grid md:grid-cols-2 md:gap-4 md:overflow-visible md:px-0 xl:grid-cols-4">
@@ -136,10 +139,24 @@ export function TodayStrip({
                 {goal.session ? sessionLabel(goal.session) : '목표 날짜'} · {formatDate(goal.targetDate)}
               </p>
             </div>
-            <ProgressRing value={progress} label="문제 풀이 진행률" />
+            <ProgressRing value={progressPct} label="문제 풀이 진행률" />
           </div>
         ) : (
           <p className="t-body text-slate-700">아직 목표 시험이 없습니다.</p>
+        )}
+        {goal && (
+          <div className="space-y-1">
+            <p className="t-num text-[15px] text-slate-800" data-testid="strip-goal-progress">
+              푼 문제 {answered} / 목표 {target}
+            </p>
+            {goal.progress.bankShort && goal.examId !== null && (
+              <p className="t-meta">
+                <Link href={`/exams/${goal.examId}`} className="text-indigo-700 underline-offset-2 hover:underline">
+                  문제를 더 추가하면 실전처럼 연습할 수 있어요
+                </Link>
+              </p>
+            )}
+          </div>
         )}
         <div className="mt-auto pt-1">
           {goal ? (
@@ -207,13 +224,13 @@ export function TodayStrip({
                 </Link>
               </div>
             </>
-          ) : remaining > 0 ? (
+          ) : bankLeft > 0 ? (
             <>
               <p className="text-[15px] text-slate-800">
                 오늘 <span className="t-num text-[22px] text-slate-900" data-testid="strip-quota">{quota}문제</span> 풀기
               </p>
               <p className="t-meta">
-                남은 문제 {remaining}개 · 시험까지 {Math.max(goal.daysLeft, 0)}일
+                목표까지 {toTarget}문제 · 시험까지 {Math.max(goal.daysLeft, 0)}일
               </p>
               <div className="mt-auto pt-1">
                 <Link href={`/exams/${goal.examId}/solve?mode=practice`} className={buttonClass('primary', 'sm')}>

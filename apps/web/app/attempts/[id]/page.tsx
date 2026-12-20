@@ -1,8 +1,9 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { getAttempt, getAttemptQuestions, getExam } from '@certihelp/core';
+import { getAttempt, getAttemptQuestions, getAttemptResult, getExam } from '@certihelp/core';
 import { getDb } from '@/lib/db';
 import { answerLabel, formatDateTime, MODE_LABEL } from '@/lib/format';
+import { failureReasons, ruleText, verdictOf } from '@/lib/pass-view';
 import { parseId } from '@/lib/http';
 import type { Selected } from '@/lib/types';
 import { requireUser } from '@/lib/session';
@@ -26,6 +27,7 @@ export default async function AttemptResultPage({ params }: { params: Promise<{ 
   if (!attempt || attemptId === null) notFound();
   const exam = await getExam(db, userId, attempt.examId);
   if (!exam) notFound();
+  const result = (await getAttemptResult(db, userId, attemptId))!;
 
   const answerByQuestion = new Map(attempt.answers.map((a) => [a.questionId, a]));
   const items = (await getAttemptQuestions(db, userId, attemptId)).map((q, i) => {
@@ -36,7 +38,12 @@ export default async function AttemptResultPage({ params }: { params: Promise<{ 
   });
 
   const finished = attempt.finishedAt !== null && attempt.score !== null;
-  const passed = finished && attempt.score! >= exam.passScore;
+  const judgement = result.judgement;
+  const verdict = judgement && finished ? verdictOf(judgement, result.rule) : null;
+  const reasons = judgement && finished ? failureReasons(judgement, result.rule) : [];
+  // The subject table is shown when the rule has a 과락 line; under the plain rule the overall score is the whole story.
+  const showSubjects = result.rule.perSubjectMin !== null && result.subjects.length > 0;
+  const perSubjectMin = result.rule.perSubjectMin;
 
   return (
     <div className="space-y-8">
@@ -60,20 +67,35 @@ export default async function AttemptResultPage({ params }: { params: Promise<{ 
             </p>
             <p className="text-sm text-slate-600">
               정답 <span data-testid="correct-count" className="font-semibold text-slate-900">{attempt.correct}</span> /{' '}
-              {attempt.total}문항 · 합격 기준 {exam.passScore}점
+              {attempt.total}문항
             </p>
-            <span
-              data-testid="pass-badge"
-              className={`rounded-full px-4 py-1.5 text-sm font-bold ${passed ? 'bg-emerald-600 text-white' : 'bg-red-600 text-white'}`}
-            >
-              {passed ? '합격' : '불합격'}
-            </span>
+            {verdict && (
+              <span
+                data-testid="pass-badge"
+                data-tone={verdict.tone}
+                className={`rounded-full px-4 py-1.5 text-sm font-bold ${
+                  verdict.tone === 'pass' ? 'bg-emerald-600 text-white' : 'bg-red-600 text-white'
+                }`}
+              >
+                {verdict.label}
+              </span>
+            )}
           </div>
         ) : (
           <p className="mt-4 text-sm text-slate-600">
             {attempt.abandoned ? '중단된 응시입니다. 점수는 집계되지 않았습니다.' : '아직 제출되지 않은 응시입니다.'}
           </p>
         )}
+        {finished && (
+          <p data-testid="rule-text" className="mt-4 text-sm text-slate-700">
+            {ruleText(result.rule)}
+          </p>
+        )}
+        {reasons.map((line) => (
+          <p key={line} data-testid="fail-reason" className="mt-2 rounded-md bg-rose-50 px-3 py-2 text-sm font-medium text-rose-900">
+            {line}
+          </p>
+        ))}
         <div className="mt-6 flex flex-wrap gap-3 text-sm">
           <Link href={`/exams/${exam.id}/wrong`} className="rounded-md border border-slate-300 px-4 py-2 font-medium hover:bg-slate-50">
             오답노트
@@ -83,6 +105,69 @@ export default async function AttemptResultPage({ params }: { params: Promise<{ 
           </Link>
         </div>
       </section>
+
+      {finished && showSubjects && (
+        <section aria-labelledby="subjects-heading" className="space-y-3">
+          <h2 id="subjects-heading" className="text-lg font-semibold">
+            과목별 점수
+          </h2>
+          <p className="text-sm text-slate-600">
+            막대 안의 세로선은 과목당 최저 점수({perSubjectMin}점)입니다. 이 선에 못 미친 과목은 과락입니다.
+          </p>
+          <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+            <table data-testid="subject-table" className="w-full divide-y divide-slate-200 text-sm">
+              <thead className="bg-slate-50 text-left text-slate-600">
+                <tr>
+                  <th scope="col" className="whitespace-nowrap px-3 py-2 font-medium">과목</th>
+                  <th scope="col" className="whitespace-nowrap px-3 py-2 text-right font-medium">맞힌/문항</th>
+                  <th scope="col" className="w-1/2 whitespace-nowrap px-3 py-2 font-medium">점수</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {result.subjects.map((s) => {
+                  const failed = judgement?.failedSubjects.includes(s.subject) ?? false;
+                  return (
+                    <tr
+                      key={s.subject}
+                      data-testid="subject-row"
+                      data-status={failed ? 'fail' : 'pass'}
+                      className={failed ? 'bg-rose-50' : ''}
+                    >
+                      <th scope="row" className={`whitespace-nowrap px-3 py-3 text-left font-medium ${failed ? 'text-rose-900' : ''}`}>
+                        <span className="block">{s.subject}</span>
+                        {failed ? (
+                          <span className="mt-1 inline-block rounded bg-rose-600 px-2 py-0.5 text-xs font-bold text-white">과락</span>
+                        ) : (
+                          <span className="mt-1 inline-block rounded bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-800 ring-1 ring-inset ring-emerald-200">
+                            통과
+                          </span>
+                        )}
+                      </th>
+                      <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">
+                        {s.correct} / {s.total}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex min-w-[6rem] items-center gap-2">
+                          <div className="relative h-3 flex-1 overflow-hidden rounded-full bg-slate-200" aria-hidden="true">
+                            <div
+                              className={`h-full rounded-full ${failed ? 'bg-rose-500' : 'bg-emerald-500'}`}
+                              style={{ width: `${s.score}%` }}
+                            />
+                            <div className="absolute inset-y-0 w-0.5 bg-slate-800" style={{ left: `${perSubjectMin}%` }} />
+                          </div>
+                          <span data-testid="subject-score" className="w-12 shrink-0 text-right font-semibold tabular-nums">
+                            {s.score}점
+                          </span>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       <section aria-labelledby="items-heading" className="space-y-4">
         <h2 id="items-heading" className="text-lg font-semibold">

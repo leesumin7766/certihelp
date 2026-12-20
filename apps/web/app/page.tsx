@@ -83,6 +83,9 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     examId: g.exam ? g.examId : null,
     examName: g.exam?.name ?? null,
     questionCount: g.exam?.questionCount ?? 0,
+    answered: g.progress.answered,
+    target: g.progress.target,
+    bankShort: g.progress.bankShort,
   }));
 
   const dayEvents = selectedDay ? eventsOnDay(calSessions, selectedDay) : [];

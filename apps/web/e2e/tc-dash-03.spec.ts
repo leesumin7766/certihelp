@@ -44,7 +44,7 @@ test.describe('TC-DASH-03 prepare for an exam', () => {
 
     // The study space carries the SQLD subjects, time limit and pass score.
     await page.goto(examHref!);
-    await expect(page.getByText('과목 데이터 모델링의 이해, SQL 기본과 활용 · 제한시간 90분 · 합격 60점')).toBeVisible();
+    await expect(page.getByText('과목 데이터 모델링의 이해, SQL 기본과 활용 · 제한시간 90분 · 합격 평균 60점·과목 40점')).toBeVisible();
     await expect(page.getByRole('heading', { level: 1, name: 'SQLD (SQL 개발자)' })).toBeVisible();
 
     // The old exam list path now lands on the study list.

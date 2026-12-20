@@ -8,6 +8,7 @@ import {
   type SubjectStat,
 } from '../schema';
 import { type Conn, type Db, withTx } from '../db';
+import { judgeAttempt, percentOf, type JudgeRule, type Judgement, type SubjectResult } from '../judging';
 import { all, assertExam, get, nowIso } from './util';
 import { getQuestion, type QuestionRow, toQuestion } from './questions';
 
@@ -21,6 +22,8 @@ interface AttemptRow {
   correct: number | null;
   total: number | null;
   abandoned: number;
+  passed: number | null;
+  failed_subjects: string | null;
 }
 
 function toAttempt(r: AttemptRow): Attempt {
@@ -34,6 +37,8 @@ function toAttempt(r: AttemptRow): Attempt {
     correct: r.correct,
     total: r.total,
     abandoned: r.abandoned === 1,
+    passed: r.passed === null ? null : r.passed === 1,
+    failedSubjects: r.failed_subjects === null ? null : (JSON.parse(r.failed_subjects) as string[]),
   };
 }
 
@@ -171,7 +176,8 @@ export async function recordAnswer(
 }
 
 export async function finishAttempt(db: Db, userId: string, attemptId: number): Promise<Attempt> {
-  if (!(await getAttemptRow(db, userId, attemptId))) throw new Error(`attempt not found: ${attemptId}`);
+  const owned = await getAttemptRow(db, userId, attemptId);
+  if (!owned) throw new Error(`attempt not found: ${attemptId}`);
   return withTx(db, async (tx) => {
     const total = (
       await get<{ c: number }>(tx, 'SELECT COUNT(*) AS c FROM attempt_questions WHERE attempt_id = ?', attemptId)
@@ -183,13 +189,105 @@ export async function finishAttempt(db: Db, userId: string, attemptId: number): 
         attemptId,
       )
     )!.c;
-    const score = total === 0 ? 0 : Math.round((100 * correct) / total);
+    const score = percentOf(correct, total);
+    // The verdict is stored now, under the rule in force at this moment: a later change to the certification's pass
+    // rule does not rewrite a finished result.
+    const { rule } = await effectivePassRule(tx, owned.examId);
+    const judgement = judgeAttempt(await subjectResultsOf(tx, attemptId), rule);
     await tx.execute({
-      sql: 'UPDATE attempts SET finished_at = ?, correct = ?, total = ?, score = ? WHERE id = ?',
-      args: [nowIso(), correct, total, score, attemptId],
+      sql: 'UPDATE attempts SET finished_at = ?, correct = ?, total = ?, score = ?, passed = ?, failed_subjects = ? WHERE id = ?',
+      args: [nowIso(), correct, total, score, judgement.passed ? 1 : 0, JSON.stringify(judgement.failedSubjects), attemptId],
     });
     return (await getAttemptRow(tx, userId, attemptId))!;
   });
+}
+
+/**
+ * The pass rule an exam is judged by: the certification's rule when the study space is linked to a certification that
+ * has one (과목 평균 + 과목당 최저), otherwise the study space's own pass score (overall percentage).
+ */
+export async function effectivePassRule(
+  db: Conn,
+  examId: number,
+): Promise<{ rule: JudgeRule; source: 'certification' | 'exam' }> {
+  const r = await get<{ pass_score: number; pass_rule: string | null }>(
+    db,
+    `SELECT e.pass_score, c.pass_rule
+       FROM exams e LEFT JOIN certifications c ON c.id = e.cert_id
+      WHERE e.id = ?`,
+    examId,
+  );
+  if (!r) throw new Error(`exam not found: ${examId}`);
+  if (r.pass_rule) {
+    const pr = JSON.parse(r.pass_rule) as { average: number; perSubjectMin: number };
+    return { rule: { average: pr.average, perSubjectMin: pr.perSubjectMin }, source: 'certification' };
+  }
+  return { rule: { average: r.pass_score, perSubjectMin: null }, source: 'exam' };
+}
+
+/**
+ * Per-subject results of an attempt over all its questions, in attempt order. Unanswered questions count as wrong.
+ * Subjects are the ones the attempt's questions carry, so a subject with no questions here does not appear.
+ */
+export async function subjectResultsOf(db: Conn, attemptId: number): Promise<SubjectResult[]> {
+  const rows = await all<{ subject: string; correct: number | null; total: number }>(
+    db,
+    `SELECT q.subject AS subject,
+            SUM(CASE WHEN aa.is_correct = 1 THEN 1 ELSE 0 END) AS correct,
+            COUNT(*) AS total
+       FROM attempt_questions aq
+       JOIN questions q ON q.id = aq.question_id
+       LEFT JOIN attempt_answers aa ON aa.attempt_id = aq.attempt_id AND aa.question_id = aq.question_id
+      WHERE aq.attempt_id = ?
+      GROUP BY q.subject
+      ORDER BY MIN(aq.position)`,
+    attemptId,
+  );
+  return rows.map((r) => {
+    const correct = Number(r.correct ?? 0);
+    const total = Number(r.total);
+    return { subject: r.subject, correct, total, score: percentOf(correct, total) };
+  });
+}
+
+export interface AttemptResult {
+  attempt: Attempt;
+  /** Per-subject results (all questions of the attempt). */
+  subjects: SubjectResult[];
+  /** The verdict: stored when the attempt finished under v10 or later, else judged now. Null while unfinished or abandoned. */
+  judgement: Judgement | null;
+  /** The rule the attempt is judged by, and where it comes from. */
+  rule: JudgeRule & { source: 'certification' | 'exam' };
+}
+
+/**
+ * An attempt with its per-subject results, judgement and the rule used. Owner-scoped: null when the attempt does not
+ * exist or belongs to another user.
+ */
+export async function getAttemptResult(db: Db, userId: string, attemptId: number): Promise<AttemptResult | null> {
+  const attempt = await getAttemptRow(db, userId, attemptId);
+  if (!attempt) return null;
+  const { rule, source } = await effectivePassRule(db, attempt.examId);
+  // List subjects in the study space's own order (the exam's subject list), then any others in question order.
+  const examRow = await get<{ subjects: string }>(db, 'SELECT subjects FROM exams WHERE id = ?', attempt.examId);
+  const order: string[] = examRow ? (JSON.parse(examRow.subjects || '[]') as string[]) : [];
+  const rank = (name: string) => {
+    const i = order.indexOf(name);
+    return i === -1 ? order.length : i;
+  };
+  const subjects = (await subjectResultsOf(db, attemptId))
+    .map((s, i) => ({ s, i }))
+    .sort((a, b) => rank(a.s.subject) - rank(b.s.subject) || a.i - b.i)
+    .map(({ s }) => s);
+  let judgement: Judgement | null = null;
+  if (attempt.finishedAt !== null && !attempt.abandoned) {
+    const judged = judgeAttempt(subjects, rule);
+    judgement =
+      attempt.passed !== null
+        ? { passed: attempt.passed, average: judged.average, failedSubjects: attempt.failedSubjects ?? [] }
+        : judged;
+  }
+  return { attempt, subjects, judgement, rule: { ...rule, source } };
 }
 
 /** The attempt with its recorded answers, or null when it does not exist or belongs to another user. */

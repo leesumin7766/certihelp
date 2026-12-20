@@ -2,6 +2,8 @@ export * from './db';
 export * from './schema';
 export * from './date';
 export * from './status';
+export * from './judging';
+export * from './progress';
 export * from './catalog';
 export * from './repo/exams';
 export * from './repo/materials';

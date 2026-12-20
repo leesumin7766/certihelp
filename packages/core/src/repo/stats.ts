@@ -144,3 +144,21 @@ export async function lastActivityByExam(db: Db, userId: string): Promise<Map<nu
   );
   return new Map(rows.map((r) => [Number(r.exam_id), seoulDateOf(r.started_at)]));
 }
+
+/**
+ * Distinct questions answered at least once, per study space of the user (spaces with no answers are missing from the
+ * map). Used for goal and study-space progress.
+ */
+export async function answeredCountByExam(db: Db, userId: string): Promise<Map<number, number>> {
+  const rows = await all<{ exam_id: number; n: number }>(
+    db,
+    `SELECT a.exam_id AS exam_id, COUNT(DISTINCT aa.question_id) AS n
+       FROM attempt_answers aa
+       JOIN attempts a ON a.id = aa.attempt_id
+       JOIN exams e ON e.id = a.exam_id
+      WHERE e.user_id = ?
+      GROUP BY a.exam_id`,
+    userId,
+  );
+  return new Map(rows.map((r) => [Number(r.exam_id), Number(r.n)]));
+}

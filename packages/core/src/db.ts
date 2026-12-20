@@ -241,6 +241,9 @@ const MIGRATIONS: Migration[] = [
   // database regardless of other migrations: adds exam_sessions.extra_reg_windows when missing, then sets the Q-Net
   // grade keys of the three IT engineer certifications where they are still NULL (admin values are never overwritten).
   migrateQnetSyncStep,
+  // v10, pass judgement (합격 판정, docs/UX-REVIEW-2026-12.md #3): the verdict and the 과락 subjects are stored when an
+  // attempt finishes. Nullable and guarded: attempts finished before this version are judged when they are shown.
+  migrateAttemptJudgementStep,
 ];
 
 const V8_SQL = `
@@ -257,6 +260,16 @@ const V8_SQL = `
     created_at TEXT NOT NULL
   );
 `;
+
+async function migrateAttemptJudgementStep(t: Transaction): Promise<void> {
+  const cols = (await t.execute('PRAGMA table_info(attempts)')).rows;
+  if (!cols.some((c) => c.name === 'passed')) {
+    await t.execute('ALTER TABLE attempts ADD COLUMN passed INTEGER CHECK (passed IN (0, 1))');
+  }
+  if (!cols.some((c) => c.name === 'failed_subjects')) {
+    await t.execute('ALTER TABLE attempts ADD COLUMN failed_subjects TEXT');
+  }
+}
 
 const QNET_SOURCE_CODE_BACKFILL: [slug: string, sourceCode: string][] = [
   ['info-processing-engineer', 'T:기사'],

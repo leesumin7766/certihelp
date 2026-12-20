@@ -1,17 +1,22 @@
 import Link from 'next/link';
 import { BookOpen, ClipboardList, Timer, Target } from 'lucide-react';
 import {
+  answeredCountByExam,
   countBySubject,
   getDashboardStats,
+  goalTarget,
   lastActivityByExam,
   listCertifications,
   listExams,
   listGoals,
+  studyProgress,
   todayInSeoul,
+  effectivePassRule,
 } from '@certihelp/core';
 import { getDb } from '@/lib/db';
 import { requireUser } from '@/lib/session';
 import { formatDate } from '@/lib/schedule-labels';
+import { ruleShort } from '@/lib/pass-view';
 import { dDayOf } from '@/lib/schedule-view';
 import { ExamCreateForm } from '../exam-create-form';
 import { Badge, buttonClass, Card, EmptyState, FOCUS_RING } from '../_components/ui';
@@ -26,20 +31,23 @@ export default async function StudyPage() {
   const userId = user.id;
   const today = todayInSeoul();
   const db = await getDb();
-  const [certs, exams, goals, lastByExam, stats] = await Promise.all([
+  const [certs, exams, goals, lastByExam, stats, answeredByExam] = await Promise.all([
     listCertifications(db),
     listExams(db, userId),
     listGoals(db, userId, today),
     lastActivityByExam(db, userId),
     getDashboardStats(db, userId, today),
+    answeredCountByExam(db, userId),
   ]);
   const certName = new Map(certs.map((c) => [c.id, c.name]));
+  const certQuestions = new Map(certs.map((c) => [c.id, c.questionCount]));
   const goalByExam = new Map(goals.filter((g) => g.examId !== null).map((g) => [g.examId!, g]));
   const wrongByExam = new Map(stats.wrongByExam.map((w) => [w.examId, w.count]));
   const cards = await Promise.all(
     exams.map(async (exam) => ({
       ...exam,
       questionCount: (await countBySubject(db, userId, exam.id)).reduce((sum, r) => sum + r.count, 0),
+      passRule: (await effectivePassRule(db, exam.id)).rule,
     })),
   );
 
@@ -75,6 +83,12 @@ export default async function StudyPage() {
               const goal = goalByExam.get(exam.id);
               const wrong = wrongByExam.get(exam.id) ?? 0;
               const last = lastByExam.get(exam.id);
+              // The target comes from the linked certification (3× its questions), 100 when the space has none.
+              const progress = studyProgress(
+                answeredByExam.get(exam.id) ?? 0,
+                exam.questionCount,
+                goalTarget(exam.certId !== null ? certQuestions.get(exam.certId) : null),
+              );
               return (
                 <li key={exam.id}>
                   <Card as="article" className="flex h-full flex-col gap-3 break-keep" data-testid="exam-card">
@@ -114,8 +128,20 @@ export default async function StudyPage() {
                         <dd className="t-num text-[13px] text-slate-900">{last ? formatDate(last) : '없음'}</dd>
                       </div>
                     </dl>
+                    <div className="space-y-1">
+                      <p className="t-num text-sm text-slate-800" data-testid="study-progress">
+                        푼 문제 {progress.answered} / 목표 {progress.target}
+                      </p>
+                      {progress.bankShort && (
+                        <p className="t-meta">
+                          <Link href={`/exams/${exam.id}`} className="font-medium text-indigo-700 hover:underline">
+                            문제를 더 추가하면 실전처럼 연습할 수 있어요
+                          </Link>
+                        </p>
+                      )}
+                    </div>
                     <p className="t-meta">
-                      과목: {exam.subjects.length > 0 ? exam.subjects.join(', ') : '미지정'} · 제한시간 {exam.timeLimitMin}분 · 합격 {exam.passScore}점
+                      과목: {exam.subjects.length > 0 ? exam.subjects.join(', ') : '미지정'} · 제한시간 {exam.timeLimitMin}분 · {ruleShort(exam.passRule)}
                     </p>
                     <div className="mt-auto flex flex-wrap gap-2 pt-1">
                       <Link href={`/exams/${exam.id}/solve?mode=practice`} className={buttonClass('primary', 'sm')}>

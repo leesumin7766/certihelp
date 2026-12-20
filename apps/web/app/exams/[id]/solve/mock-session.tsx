@@ -154,12 +154,23 @@ export function MockSession({ data }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [remaining]);
 
+  // Closing the tab or reloading mid-exam warns while time remains. Leaving through the header asks in the header itself.
+  useEffect(() => {
+    function warnBeforeLeaving(e: BeforeUnloadEvent) {
+      if (submittedRef.current || Date.now() >= deadline) return;
+      e.preventDefault();
+      e.returnValue = '';
+    }
+    window.addEventListener('beforeunload', warnBeforeLeaving);
+    return () => window.removeEventListener('beforeunload', warnBeforeLeaving);
+  }, [deadline]);
+
   const timerWarn = remaining <= 300;
   const raw = current ? answersRef.current[current.id] : undefined;
 
   return (
     <div className="space-y-4">
-      <header className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3 shadow-sm">
+      <header className="sticky top-14 z-10 md:top-16 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3 shadow-sm">
         <div>
           <p className="text-xs text-slate-500">모의고사</p>
           <h1 className="text-lg font-bold">{data.exam.name}</h1>

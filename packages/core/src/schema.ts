@@ -227,6 +227,13 @@ export interface Attempt {
   total: number | null;
   /** Abandoned attempts are finished without a score; their answers still count in stats. */
   abandoned: boolean;
+  /**
+   * The pass judgement stored when the attempt finished (migration v10). Null for attempts finished before v10 and for
+   * unfinished or abandoned ones: getAttemptResult judges those on the fly.
+   */
+  passed: boolean | null;
+  /** Subjects that failed by 과락, stored with `passed`. Null when `passed` is null. */
+  failedSubjects: string[] | null;
 }
 
 export interface AttemptAnswer {
