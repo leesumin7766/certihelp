@@ -12,6 +12,15 @@ export interface AdminUserRow {
   examCount: number;
   questionCount: number;
   attemptCount: number;
+  loginMethods: { email: boolean; google: boolean };
+}
+
+/** 로그인 방식 cell text: Google, 이메일 (email/password), or both. */
+export function loginMethodLabel(methods: { email: boolean; google: boolean }): string {
+  if (methods.email && methods.google) return 'Google + 이메일';
+  if (methods.google) return 'Google';
+  if (methods.email) return '이메일';
+  return '-';
 }
 
 const ROLE_LABEL: Record<AdminUserRow['role'], string> = { user: '사용자', admin: '관리자' };
@@ -82,6 +91,7 @@ export function UserTable({ users, currentUserId }: { users: AdminUserRow[]; cur
               <th className="whitespace-nowrap px-4 py-2 font-medium">이메일</th>
               <th className="whitespace-nowrap px-4 py-2 font-medium">이름</th>
               <th className="whitespace-nowrap px-4 py-2 font-medium">역할</th>
+              <th className="whitespace-nowrap px-4 py-2 font-medium">로그인 방식</th>
               <th className="whitespace-nowrap px-4 py-2 font-medium">가입일</th>
               <th className="whitespace-nowrap px-4 py-2 text-right font-medium">시험</th>
               <th className="whitespace-nowrap px-4 py-2 text-right font-medium">문제</th>
@@ -109,6 +119,9 @@ export function UserTable({ users, currentUserId }: { users: AdminUserRow[]; cur
                     >
                       {ROLE_LABEL[user.role]}
                     </span>
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-2" data-testid="user-login-methods">
+                    {loginMethodLabel(user.loginMethods)}
                   </td>
                   <td className="whitespace-nowrap px-4 py-2 text-slate-600">{user.createdAt}</td>
                   <td className="whitespace-nowrap px-4 py-2 text-right tabular-nums">{user.examCount}</td>

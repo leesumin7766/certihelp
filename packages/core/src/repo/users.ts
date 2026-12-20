@@ -15,6 +15,16 @@ export interface UserWithStats {
   examCount: number;
   questionCount: number;
   attemptCount: number;
+  loginMethods: LoginMethods;
+}
+
+/**
+ * How an account signs in, from its Better Auth `account` rows: `email` = email/password (providerId `credential`),
+ * `google` = Google (providerId `google`). An account can have both after an explicit link (/settings).
+ */
+export interface LoginMethods {
+  email: boolean;
+  google: boolean;
 }
 
 interface UserRow {
@@ -79,12 +89,14 @@ export async function listUsersWithStats(db: Db): Promise<UserWithStats[]> {
     examCount: number;
     questionCount: number;
     attemptCount: number;
+    providers: string | null;
   }>(
     db,
     `SELECT u.id, u.email, u.name, u.role, u."createdAt" AS createdAt,
        (SELECT COUNT(*) FROM exams e WHERE e.user_id = u.id) AS examCount,
        (SELECT COUNT(*) FROM questions q JOIN exams e ON e.id = q.exam_id WHERE e.user_id = u.id) AS questionCount,
-       (SELECT COUNT(*) FROM attempts a JOIN exams e ON e.id = a.exam_id WHERE e.user_id = u.id) AS attemptCount
+       (SELECT COUNT(*) FROM attempts a JOIN exams e ON e.id = a.exam_id WHERE e.user_id = u.id) AS attemptCount,
+       (SELECT group_concat(a."providerId") FROM account a WHERE a."userId" = u.id) AS providers
      FROM "user" u
      ORDER BY u."createdAt", u.id`,
   );
@@ -97,7 +109,74 @@ export async function listUsersWithStats(db: Db): Promise<UserWithStats[]> {
     examCount: Number(r.examCount),
     questionCount: Number(r.questionCount),
     attemptCount: Number(r.attemptCount),
+    loginMethods: loginMethodsFrom(r.providers),
   }));
+}
+
+/** Maps Better Auth providerIds (comma-joined, from group_concat) to the login methods shown to the admin. */
+export function loginMethodsFrom(providers: string | null | undefined): LoginMethods {
+  const ids = (providers ?? '').split(',');
+  return { email: ids.includes('credential'), google: ids.includes('google') };
+}
+
+/** The login methods of one account (empty when it has no account rows). */
+export async function getLoginMethods(db: Db, userId: string): Promise<LoginMethods> {
+  const rows = await all<{ providerId: string }>(db, 'SELECT "providerId" FROM account WHERE "userId" = ?', userId);
+  return loginMethodsFrom(rows.map((r) => r.providerId).join(','));
+}
+
+/** Email comparison rule for ADMIN_EMAILS: case-insensitive, surrounding whitespace ignored. */
+export function normalizeEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
+/** True when the email is in the admin list (after normalizing both sides). */
+export function isListedAdminEmail(email: string, adminEmails: readonly string[]): boolean {
+  const wanted = normalizeEmail(email);
+  return wanted.length > 0 && adminEmails.some((listed) => normalizeEmail(listed) === wanted);
+}
+
+/**
+ * Marks an unverified account as verified when it has a linked Google account. Linking (Better Auth linkSocial) only
+ * succeeds when Google reports the same address as verified (email_verified), so the link is proof of the email. This
+ * is the case the admin rule needs: an account that was created with a password and later linked to Google. Sign-in
+ * with Google already leaves Google's accounts verified, so this only changes password accounts that linked Google.
+ * Returns true when the account was changed.
+ */
+export async function verifyEmailIfGoogleLinked(db: Db, userId: string): Promise<boolean> {
+  const res = await db.execute({
+    sql: `UPDATE "user" SET "emailVerified" = 1
+          WHERE id = ? AND "emailVerified" = 0
+            AND EXISTS (SELECT 1 FROM account a WHERE a."userId" = ? AND a."providerId" = 'google')`,
+    args: [userId, userId],
+  });
+  return Number(res.rowsAffected) > 0;
+}
+
+export type PromotionResult = 'promoted' | 'already-admin' | 'not-listed' | 'unverified' | 'not-found';
+
+/**
+ * Makes the account an admin when its email is in the admin list AND verified (`emailVerified`). Google sign-ins
+ * set emailVerified from Google's email_verified claim; email/password sign-ups do not (no verification here), so
+ * a listed but unverified address never gets the role. Never demotes: an admin stays admin whatever the list says.
+ * Called when a session is created (apps/web/lib/auth.ts), so the owner can sign in with Google after adding the
+ * address to ADMIN_EMAILS.
+ */
+export async function promoteIfListed(db: Db, userId: string, adminEmails: readonly string[]): Promise<PromotionResult> {
+  const row = await get<{ email: string; emailVerified: number | boolean; role: string | null }>(
+    db,
+    'SELECT email, "emailVerified", role FROM "user" WHERE id = ?',
+    userId,
+  );
+  if (!row) return 'not-found';
+  if (row.role === 'admin') return 'already-admin';
+  if (!isListedAdminEmail(row.email, adminEmails)) return 'not-listed';
+  if (!Number(row.emailVerified)) return 'unverified';
+  await db.execute({
+    sql: `UPDATE "user" SET role = 'admin' WHERE id = ? AND (role IS NULL OR role <> 'admin')`,
+    args: [userId],
+  });
+  return 'promoted';
 }
 
 /**

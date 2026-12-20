@@ -1,5 +1,6 @@
-import { MOCK_ANTHROPIC_URL } from './paths';
+import { MOCK_ANTHROPIC_URL, E2E_DB_URL } from './paths';
 import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { createClient } from '@libsql/client';
 
 /** Unique display name so tests never see each other's data (the database is shared within a run). */
 export function uniq(label: string): string {
@@ -119,4 +120,48 @@ export async function paceSignIn(): Promise<void> {
   const wait = lastSignInAt + 10_500 - Date.now();
   if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
   lastSignInAt = Date.now();
+}
+
+/**
+ * Signs in with email and password through the real API (the session cookies land in the request context). A 429
+ * (sign-in limit: 3 per 10 s) waits and tries again, like signUpViaApi.
+ */
+export async function signInViaApi(request: APIRequestContext, user: { email: string; password: string }): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    const res = await request.post('/api/auth/sign-in/email', { data: user });
+    if (res.status() !== 429 || attempt >= 4) {
+      expect(res.ok(), await res.text()).toBeTruthy();
+      return;
+    }
+    const retryAfter = Number(res.headers()['x-retry-after'] ?? 10);
+    await new Promise((resolve) => setTimeout(resolve, (retryAfter + 0.5) * 1000));
+  }
+}
+
+/**
+ * Marks an account's email as verified, the state a Google sign-in leaves it in (Better Auth copies Google's
+ * email_verified claim). Test-only write to the E2E database file that the web server also uses.
+ */
+export async function markEmailVerified(email: string): Promise<void> {
+  const db = createClient({ url: E2E_DB_URL, intMode: 'number' });
+  try {
+    const res = await db.execute({
+      sql: 'UPDATE "user" SET "emailVerified" = 1 WHERE lower(email) = lower(?)',
+      args: [email],
+    });
+    expect(Number(res.rowsAffected), `no account for ${email}`).toBe(1);
+  } finally {
+    db.close();
+  }
+}
+
+/** The role stored for an account (read straight from the database). */
+export async function roleInDatabase(email: string): Promise<string | null> {
+  const db = createClient({ url: E2E_DB_URL, intMode: 'number' });
+  try {
+    const res = await db.execute({ sql: 'SELECT role FROM "user" WHERE lower(email) = lower(?)', args: [email] });
+    return (res.rows[0]?.role as string | null | undefined) ?? null;
+  } finally {
+    db.close();
+  }
 }

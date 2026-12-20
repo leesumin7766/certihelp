@@ -1,7 +1,9 @@
 'use client';
 
+import { useSearchParams } from 'next/navigation';
 import { type FormEvent, useState } from 'react';
 import { authClient } from '@/lib/auth-client';
+import { googleErrorMessage } from '@/lib/google';
 
 const inputClass =
   'mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200';
@@ -13,6 +15,9 @@ const ERROR_KO: Record<string, string> = {
   INVALID_PASSWORD: '현재 비밀번호가 올바르지 않습니다.',
   PASSWORD_TOO_SHORT: '새 비밀번호는 8자 이상이어야 합니다.',
   PASSWORD_TOO_LONG: '비밀번호가 너무 깁니다.',
+  // Deleting without a password (a Google-only account) needs a recent sign-in.
+  SESSION_NOT_FRESH: '보안을 위해 다시 로그인한 뒤 계정을 삭제하세요.',
+  SESSION_EXPIRED: '보안을 위해 다시 로그인한 뒤 계정을 삭제하세요.',
 };
 
 function koreanError(error: { code?: string; message?: string } | null, fallback: string): string {
@@ -20,16 +25,101 @@ function koreanError(error: { code?: string; message?: string } | null, fallback
   return error?.message || fallback;
 }
 
-/** The 계정 section of /settings: change password, and delete the account. */
-export function AccountSection({ email }: { email: string }) {
+/**
+ * The 계정 section of /settings: Google account link, change password, and delete the account.
+ * hasPassword: the account has an email/password login (accounts created with Google have none, so the password form
+ * is replaced by a note). googleEnabled: Google sign-in is configured on this deployment.
+ */
+export function AccountSection({
+  email,
+  hasPassword,
+  googleEnabled,
+  googleLinked,
+}: {
+  email: string;
+  hasPassword: boolean;
+  googleEnabled: boolean;
+  googleLinked: boolean;
+}) {
   return (
     <section aria-labelledby="account-heading" className="space-y-5">
       <h2 id="account-heading" className="text-xl font-bold">
         계정
       </h2>
-      <PasswordForm />
-      <DeleteAccountForm email={email} />
+      {googleEnabled && <GoogleLinkForm linked={googleLinked} />}
+      {hasPassword ? (
+        <PasswordForm />
+      ) : (
+        <p className="rounded-lg border border-slate-200 bg-white p-5 text-sm text-slate-600" data-testid="no-password">
+          Google로 로그인한 계정은 비밀번호가 없습니다. 비밀번호 변경은 필요하지 않습니다.
+        </p>
+      )}
+      <DeleteAccountForm email={email} hasPassword={hasPassword} />
     </section>
+  );
+}
+
+/**
+ * Explicit Google link for a signed-in account (linkSocial). The server refuses it when Google's email differs from
+ * the account email, or when the Google account already belongs to another account. Errors come back on
+ * /settings?error=<code> and are shown here.
+ */
+function GoogleLinkForm({ linked }: { linked: boolean }) {
+  const searchParams = useSearchParams();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const errorFromRedirect = googleErrorMessage(searchParams.get('error'));
+  const justLinked = searchParams.get('linked') === 'google';
+
+  async function onLink() {
+    setPending(true);
+    setError(null);
+    const res = await authClient.linkSocial({
+      provider: 'google',
+      callbackURL: '/settings?linked=google',
+      errorCallbackURL: '/settings',
+    });
+    if (res.error) {
+      setPending(false);
+      setError(googleErrorMessage(res.error.code ?? 'unable_to_link_account') ?? '연결하지 못했습니다.');
+    }
+    // On success the browser is sent to Google by the client plugin, and returns to /settings?linked=google.
+  }
+
+  return (
+    <div className="space-y-3 rounded-lg border border-slate-200 bg-white p-5" data-testid="google-link">
+      <h3 className="font-semibold text-slate-900">Google 계정</h3>
+      {linked ? (
+        <p className="text-sm font-medium text-emerald-700" data-testid="google-linked">
+          연결됨
+        </p>
+      ) : (
+        <>
+          <p className="text-sm text-slate-600">
+            Google 계정을 연결하면 Google로 바로 로그인할 수 있습니다. Google 계정의 이메일이 이 계정의 이메일과 같아야 합니다.
+          </p>
+          <button
+            type="button"
+            onClick={() => void onLink()}
+            disabled={pending}
+            className={primaryButton}
+            data-testid="google-link-button"
+          >
+            {pending ? '이동 중...' : 'Google 계정 연결'}
+          </button>
+        </>
+      )}
+      {justLinked && !error && !errorFromRedirect && (
+        <p className="text-sm text-emerald-700" data-testid="google-link-status">
+          Google 계정을 연결했습니다.
+        </p>
+      )}
+      {(error || errorFromRedirect) && (
+        <p role="alert" className="text-sm text-red-600" data-testid="google-link-error">
+          {error ?? errorFromRedirect}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -100,7 +190,7 @@ function PasswordForm() {
   );
 }
 
-function DeleteAccountForm({ email }: { email: string }) {
+function DeleteAccountForm({ email, hasPassword }: { email: string; hasPassword: boolean }) {
   const [open, setOpen] = useState(false);
   const [typedEmail, setTypedEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -111,7 +201,8 @@ function DeleteAccountForm({ email }: { email: string }) {
   async function onDelete() {
     setError(null);
     setPending(true);
-    const res = await authClient.deleteUser({ password });
+    // Without a password (Google-only account) the server checks that the session is recent instead.
+    const res = hasPassword ? await authClient.deleteUser({ password }) : await authClient.deleteUser({});
     if (res.error) {
       setPending(false);
       setError(koreanError(res.error, '계정을 삭제하지 못했습니다.'));
@@ -144,12 +235,18 @@ function DeleteAccountForm({ email }: { email: string }) {
             </label>
             <input id="delete-email" value={typedEmail} onChange={(e) => setTypedEmail(e.target.value)} autoComplete="off" className={inputClass} data-testid="delete-email" />
           </div>
-          <div>
-            <label htmlFor="delete-password" className="block text-sm font-medium text-slate-700">
-              비밀번호
-            </label>
-            <input id="delete-password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" className={inputClass} data-testid="delete-password" />
-          </div>
+          {hasPassword ? (
+            <div>
+              <label htmlFor="delete-password" className="block text-sm font-medium text-slate-700">
+                비밀번호
+              </label>
+              <input id="delete-password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" className={inputClass} data-testid="delete-password" />
+            </div>
+          ) : (
+            <p className="text-sm text-slate-600" data-testid="delete-no-password">
+              Google로 로그인한 계정입니다. 비밀번호 대신 이메일 입력으로 삭제를 확인합니다. 로그인한 지 오래되었다면 다시 로그인하라는 안내가 나올 수 있습니다.
+            </p>
+          )}
           {error && (
             <p role="alert" className="text-sm text-red-600" data-testid="delete-error">
               {error}
@@ -158,7 +255,7 @@ function DeleteAccountForm({ email }: { email: string }) {
           <div className="flex gap-2">
             <button
               type="button"
-              disabled={!emailMatches || password === '' || pending}
+              disabled={!emailMatches || (hasPassword && password === '') || pending}
               onClick={() => void onDelete()}
               className="rounded-md bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
               data-testid="delete-account-confirm-button"

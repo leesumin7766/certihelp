@@ -4,6 +4,10 @@ import {
   E2E_ADMIN,
   E2E_BASE_URL,
   E2E_DB_URL,
+  E2E_GOOGLE_CLIENT_ID,
+  E2E_GOOGLE_CLIENT_SECRET,
+  E2E_LISTED_LINKED,
+  E2E_LISTED_UNVERIFIED,
   E2E_STORAGE_STATE,
   MOCK_ANTHROPIC_PORT,
   MOCK_ANTHROPIC_URL,
@@ -47,8 +51,12 @@ export default defineConfig({
         CERTIHELP_DB_URL: E2E_DB_URL,
         ANTHROPIC_BASE_URL: MOCK_ANTHROPIC_URL,
         BETTER_AUTH_URL: E2E_BASE_URL,
-        // The E2E admin signs up as an admin (ADMIN_EMAILS); the E2E user signs up as a plain user.
-        ADMIN_EMAILS: E2E_ADMIN.email,
+        // The E2E admin becomes an admin once its email is verified and it signs in (global-setup does that). The
+        // listed unverified account must stay a user (TC-ADMIN-04). The E2E user is not listed.
+        ADMIN_EMAILS: `${E2E_ADMIN.email},${E2E_LISTED_UNVERIFIED.email},${E2E_LISTED_LINKED.email}`,
+        // Google sign-in is switched on with dummy values, so the buttons render. Specs stop at accounts.google.com.
+        GOOGLE_CLIENT_ID: E2E_GOOGLE_CLIENT_ID,
+        GOOGLE_CLIENT_SECRET: E2E_GOOGLE_CLIENT_SECRET,
         BETTER_AUTH_SECRET: 'certihelp-e2e-secret-used-only-by-playwright-runs',
       },
       reuseExistingServer: false,
