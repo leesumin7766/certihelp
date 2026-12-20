@@ -51,3 +51,15 @@ export function registrationPeriod(s: Pick<ScheduledSession, 'regStart' | 'regEn
   if (!s.regStart || !s.regEnd) return '접수 일정 미정';
   return `${formatDate(s.regStart)} ~ ${formatDate(s.regEnd)}`;
 }
+
+/** Source name for the schedules shown from the official sync; null for manual entries (the link text says it). */
+export function syncSourceName(source: string): string | null {
+  return source === 'qnet' ? '큐넷(공공데이터포털)' : null;
+}
+
+/** "추가 접수 2026.09.10~09.11" for each extra registration window (추가 접수), or null when there are none. */
+export function extraRegLabel(windows: { start: string; end: string }[]): string | null {
+  if (windows.length === 0) return null;
+  const parts = windows.map((w) => `${formatDate(w.start)}~${w.end.slice(5).replaceAll('-', '.')}`);
+  return `추가 접수 ${parts.join(', ')}`;
+}

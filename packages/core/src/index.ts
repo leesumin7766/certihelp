@@ -13,3 +13,5 @@ export * from './repo/certifications';
 export * from './repo/sessions';
 export * from './repo/goals';
 export * from './repo/stats';
+export * from './qnet';
+export * from './repo/sync';

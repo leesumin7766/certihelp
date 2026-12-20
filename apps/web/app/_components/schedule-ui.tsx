@@ -1,6 +1,14 @@
 import Link from 'next/link';
 import type { ScheduledSession } from '@certihelp/core';
-import { REG_STATUS_BADGE, REG_STATUS_LABEL, formatDate, registrationPeriod, sessionLabel } from '@/lib/schedule-labels';
+import {
+  REG_STATUS_BADGE,
+  REG_STATUS_LABEL,
+  extraRegLabel,
+  formatDate,
+  registrationPeriod,
+  sessionLabel,
+  syncSourceName,
+} from '@/lib/schedule-labels';
 import { announcementUrl, checkedLabel, dDayOf, registrationCountdown } from '@/lib/schedule-view';
 
 export const DISCLAIMER =
@@ -25,6 +33,7 @@ export function SourceLine({ session }: { session: ScheduledSession }) {
   return (
     <p className="break-keep text-xs text-slate-500">
       출처{' '}
+      {syncSourceName(session.source) && <span>{syncSourceName(session.source)} · </span>}
       {href ? (
         <a href={href} target="_blank" rel="noopener noreferrer" className="text-indigo-700 underline hover:no-underline">
           공식 공고 보기
@@ -66,6 +75,12 @@ export function SessionCard({
           <dd>{registrationPeriod(session)}</dd>
           {countdown && <dd className="font-semibold text-indigo-700">{countdown}</dd>}
         </div>
+        {extraRegLabel(session.extraRegWindows) && (
+          <div className="flex flex-wrap gap-x-2">
+            <dt className="sr-only">추가 접수</dt>
+            <dd className="text-xs text-slate-600">{extraRegLabel(session.extraRegWindows)}</dd>
+          </div>
+        )}
         <div className="flex flex-wrap gap-x-2">
           <dt className="text-slate-500">시험일</dt>
           <dd>

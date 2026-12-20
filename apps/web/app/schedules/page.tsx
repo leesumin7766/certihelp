@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { listCertifications, listScheduled, REG_STATUSES, todayInSeoul, type RegStatus } from '@certihelp/core';
 import { getDb } from '@/lib/db';
 import { REG_STATUS_LABEL, formatDate, registrationCountdown, registrationPeriod, sessionLabel, dDayOf } from '@/lib/schedule-view';
+import { extraRegLabel } from '@/lib/schedule-labels';
 import { DISCLAIMER, RegBadge, SessionCard, SourceLine } from '../_components/schedule-ui';
 
 export const dynamic = 'force-dynamic';
@@ -111,7 +112,12 @@ export default async function SchedulesPage({ searchParams }: { searchParams: Pr
                         <span className="ml-2 whitespace-nowrap text-xs font-semibold text-indigo-700">{registrationCountdown(s, today)}</span>
                       )}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-slate-700">{registrationPeriod(s)}</td>
+                    <td className="whitespace-nowrap px-4 py-3 text-slate-700">
+                      {registrationPeriod(s)}
+                      {extraRegLabel(s.extraRegWindows) && (
+                        <span className="block text-xs text-slate-500">{extraRegLabel(s.extraRegWindows)}</span>
+                      )}
+                    </td>
                     <td className="whitespace-nowrap px-4 py-3 text-slate-700">
                       {formatDate(s.examStart)} <span className="text-xs text-slate-500">({dDayOf(s.examStart, today)})</span>
                     </td>

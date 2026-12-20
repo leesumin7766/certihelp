@@ -17,6 +17,8 @@ export interface CatalogSeed {
   passRule: { average: number; perSubjectMin: number } | null;
   officialUrl: string | null;
   source: 'qnet' | 'manual';
+  /** Q-Net grade key for the schedule sync, e.g. 'T:기사' (see qnet.ts). Null when the sync does not cover it. */
+  sourceCode?: string | null;
 }
 
 const PASS_60_40 = { average: 60, perSubjectMin: 40 };
@@ -40,6 +42,7 @@ export const CERTIFICATION_CATALOG: CatalogSeed[] = [
     passRule: PASS_60_40,
     officialUrl: 'https://www.q-net.or.kr',
     source: 'qnet',
+    sourceCode: 'T:기사',
   },
   {
     slug: 'info-processing-industrial-engineer',
@@ -53,6 +56,7 @@ export const CERTIFICATION_CATALOG: CatalogSeed[] = [
     passRule: null,
     officialUrl: 'https://www.q-net.or.kr',
     source: 'qnet',
+    sourceCode: 'T:산업기사',
   },
   {
     slug: 'info-processing-craftsman',
@@ -66,6 +70,9 @@ export const CERTIFICATION_CATALOG: CatalogSeed[] = [
     passRule: null,
     officialUrl: 'https://www.q-net.or.kr',
     source: 'qnet',
+    // Not synced: the feed numbers 기능사 상시 rounds like 정기 ones and lists rounds 1–4 twice with different
+    // exam dates, so the 정보처리기능사 schedule cannot be told apart. Entered by an admin instead.
+    sourceCode: null,
   },
   {
     slug: 'sqld',
@@ -149,7 +156,7 @@ export async function seedCertifications(db: Conn, now: string): Promise<number>
       sql: `INSERT INTO certifications
               (slug, name, category, organizer, grade, subjects, question_count, time_limit_min, pass_rule,
                official_url, source, source_code, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(slug) DO NOTHING`,
       args: [
         c.slug,
@@ -163,6 +170,7 @@ export async function seedCertifications(db: Conn, now: string): Promise<number>
         c.passRule ? JSON.stringify(c.passRule) : null,
         c.officialUrl,
         c.source,
+        c.sourceCode ?? null,
         now,
         now,
       ],

@@ -324,6 +324,14 @@ Google은 실제로 열지 않습니다. E2E는 더미 `GOOGLE_CLIENT_ID`/`SECRE
 - **TC-DASH-05** `/schedules` 필터: 접수 상태·자격증으로 줄어들고, 초기화로 복귀. 표 열 구성 확인
 - **TC-DASH-06** 390px: 메뉴 링크와 제목이 글자 단위가 아니라 단어 단위로 줄바뀜, 가로 스크롤 없음, 일정 카드 상태 배지 한 줄
 
+### TC-SYNC (공식 일정 자동 동기화, packages/core·apps/web)
+- **TC-SYNC-01** 큐넷 항목 파싱: 국가기술자격(T)만, 필기·실기 단계, 접수·시험·발표일, 상시·0회는 정기 아님, 날짜 오류는 null — `packages/core/test/qnet.test.ts` (Vitest)
+- **TC-SYNC-02** 같은 회차 중복: 가장 이른 접수 기간을 본 접수로, 나머지는 추가 접수. 시험 시작일이 다르면 그 단계를 쓰지 않음 — `qnet.test.ts` (Vitest)
+- **TC-SYNC-03** 회차 → 자격증 매핑: 정기 회차만, source_code(`T:기사` 등) 기준 — `qnet.test.ts` (Vitest)
+- **TC-SYNC-04** 동기화 DB 동작: 삽입, 두 번째 실행 무변경, 수동 입력 행 보존, 사라진 일정은 유지하고 집계, 페이지 순회, 실패 시 ok=0과 일정 불변, 마이그레이션 백필(관리자 값 보존) — `packages/core/test/sync.test.ts` (Vitest)
+- **TC-SYNC-WEB-01~03** 응답 해석(JSON 오류, XML 키 오류·호출 한도), 요청 주소와 키 가림, 출처·추가 접수 표시 — `apps/web/test/qnet-sync.test.ts` (Vitest)
+- **TC-SYNC-05 (수동, 배포 후)** CRON_SECRET 없이 `/api/cron/sync-schedules` → 401, 올바른 bearer → 200과 집계, 관리자 "지금 동기화" 성공, 재실행 시 추가 0건
+
 ## 실행 방법
 
 요구사항: **Node.js 20.9 이상** (Next.js 16 요구사항)
@@ -347,6 +355,9 @@ npm run dev        # 웹: http://localhost:3000
 | `ADMIN_EMAILS` | (선택) 쉼표로 구분한 이메일 목록. **이메일이 인증된 계정**(Google 로그인)이 이 목록에 있으면 관리자가 됨. 로그인할 때마다 확인하며 관리자는 강등하지 않음. 이메일·비밀번호로 가입한 계정은 인증되지 않아 해당 없음. 이후 권한 변경은 `/admin`에서 함 |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | (선택) Google 로그인. **둘 다** 있어야 "Google로 계속하기"와 설정의 "Google 계정 연결"이 나옴. 없으면 Google 기능만 빠지고 나머지는 그대로 동작. 콘솔 설정은 [`docs/DEPLOY.md`](docs/DEPLOY.md) 9단계 |
 | `BETTER_AUTH_URL` | 웹 앱의 주소. 기본 `http://localhost:3000`. 원격 MCP의 발급자·토큰 대상 주소가 되므로 배포에서 비워 두면 Vercel 운영 도메인(`VERCEL_PROJECT_PRODUCTION_URL`)을 씀. 커스텀 도메인이면 직접 설정 |
+| `DATA_GO_KR_SERVICE_KEY` | (선택, 배포에서 필요) 공공데이터포털 일반 인증키(Encoding 값). 큐넷 시험 일정 자동 동기화에 쓰며, 없으면 동기화가 실패로 기록됨. 설정은 [`docs/DEPLOY.md`](docs/DEPLOY.md) 10단계 |
+| `CRON_SECRET` | (선택, 배포에서 필요) 일정 동기화 cron 호출의 bearer 비밀값. 없으면 `/api/cron/sync-schedules`는 401 |
+| `DATA_GO_KR_BASE_URL` | (선택) 공공데이터포털 API 기본 주소 덮어쓰기. 기본 `https://apis.data.go.kr/B490007/qualExamSchd` |
 
 우선순위: `CERTIHELP_DB_URL` → `TURSO_DATABASE_URL` → `CERTIHELP_DB`(이전 버전의 파일 경로, 그대로 동작) → 기본 파일.
 
@@ -381,7 +392,8 @@ MCP 서버는 DB의 계정 하나를 대신합니다. 계정이 여러 개면 `C
 | 6. 권한(admin/user) | ✅ 완료 | TC-AUTH-04~05, TC-ADMIN-01~03, TC-CORE-12 (Playwright, Vitest) |
 | 7. 의미 검색 | 예정 | |
 | 8. 콘텐츠 관리·계정·CI | ✅ 완료 | TC-MANAGE-01~04, TC-ACCOUNT-01~02, TC-UI-01, TC-SMOKE-01 (Playwright), core 콘텐츠 관리 테스트 (Vitest), GitHub Actions `ci.yml` |
-| 10. 대시보드·시험 일정 D1 | ✅ 완료 (배포 확인 전) | TC-CORE-19~24, TC-DASH-UNIT (Vitest), TC-DASH-01~06 (Playwright). 설계: [`docs/DESIGN-dashboard.md`](docs/DESIGN-dashboard.md). D2(공공데이터 자동 동기화)와 D3(과락 채점·모의고사 등)는 예정 |
+| 10. 대시보드·시험 일정 D1 | ✅ 완료 (배포 확인 전) | TC-CORE-19~24, TC-DASH-UNIT (Vitest), TC-DASH-01~06 (Playwright). 설계: [`docs/DESIGN-dashboard.md`](docs/DESIGN-dashboard.md). D3(과락 채점·모의고사 등)는 예정 |
+| 11. 공식 일정 자동 동기화 (D2) | ✅ 구현 (배포 확인 전) | TC-SYNC-01~04, TC-SYNC-WEB-01~03 (Vitest). 실제 공공데이터 API로 2026·2027 항목을 읽어 동기화하고 재실행 무변경을 확인. 설정: [`docs/DEPLOY.md`](docs/DEPLOY.md) 10단계. TC-SYNC-05는 배포 후 수동 확인 |
 
 ### 알려진 한계 (개선 예정)
 - PDF 한글 글꼴은 사용자 PC에 설치된 글꼴(맑은 고딕 등)을 사용

@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import {
+  latestSyncRun,
   listAllExamSessions,
   listCertifications,
   listUsersWithStats,
@@ -8,9 +9,11 @@ import {
 } from '@certihelp/core';
 import { getDb } from '@/lib/db';
 import { formatDateTime } from '@/lib/format';
+import { qnetKeyConfigured } from '@/lib/qnet-client';
 import { requireAdmin } from '@/lib/session';
 import { UserTable, type AdminUserRow } from './user-table';
 import { ScheduleAdmin, type AdminSession } from './schedule-admin';
+import { QnetSyncPanel } from './qnet-sync-panel';
 
 export const dynamic = 'force-dynamic';
 
@@ -67,7 +70,14 @@ async function SchedulesTab() {
     ...s,
     regStatus: registrationStatus(s, today),
   }));
-  return <ScheduleAdmin certs={certs} sessions={adminSessions} today={today} />;
+  const run = await latestSyncRun(db);
+  const lastRun = run && { startedAt: run.started_at, finishedAt: run.finished_at, ok: run.ok === 1, inserted: run.inserted, updated: run.updated, error: run.error };
+  return (
+    <>
+      <QnetSyncPanel lastRun={lastRun} keyConfigured={qnetKeyConfigured()} />
+      <ScheduleAdmin certs={certs} sessions={adminSessions} today={today} />
+    </>
+  );
 }
 
 async function UsersTab({ currentUserId }: { currentUserId: string }) {

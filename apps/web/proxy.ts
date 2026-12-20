@@ -16,6 +16,7 @@ function isOpenPath(pathname: string): boolean {
     pathname === '/sign-in' ||
     pathname === '/sign-up' ||
     pathname.startsWith('/api/auth/') ||
+    pathname.startsWith('/api/cron/') || // Vercel Cron: the route checks its own bearer secret (CRON_SECRET)
     pathname === '/api/mcp' ||
     pathname.startsWith('/api/mcp/') ||
     pathname.startsWith('/.well-known/')

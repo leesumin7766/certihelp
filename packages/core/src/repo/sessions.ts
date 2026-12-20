@@ -5,6 +5,7 @@ import {
   type ExamSession,
   ExamSessionInput,
   type RegStatus,
+  type RegWindow,
   type ScheduledSession,
   type SessionStage,
 } from '../schema';
@@ -25,6 +26,7 @@ interface SessionRow {
   source: string;
   source_url: string | null;
   checked_at: string | null;
+  extra_reg_windows: string | null;
 }
 
 /** Sessions stay on the schedule pages for this many days after the exam's last day. */
@@ -45,7 +47,21 @@ function toSession(r: SessionRow): ExamSession {
     source: r.source as CertSource,
     sourceUrl: r.source_url,
     checkedAt: r.checked_at,
+    extraRegWindows: parseExtraWindows(r.extra_reg_windows),
   };
+}
+
+/** Stored as JSON text by the sync (migration v8 qnet step). Anything unreadable reads as no windows. */
+function parseExtraWindows(raw: string | null): RegWindow[] {
+  if (!raw) return [];
+  try {
+    const v = JSON.parse(raw) as unknown;
+    return Array.isArray(v)
+      ? v.filter((w): w is RegWindow => typeof w?.start === 'string' && typeof w?.end === 'string')
+      : [];
+  } catch {
+    return [];
+  }
 }
 
 const UNIQUE_MESSAGE = '같은 연도·회차·단계의 일정이 이미 있습니다';
