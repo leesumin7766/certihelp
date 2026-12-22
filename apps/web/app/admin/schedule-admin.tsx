@@ -59,6 +59,20 @@ export function ScheduleAdmin({ certs, sessions, today }: { certs: AdminCert[]; 
   const [message, setMessage] = useState<string | null>(null);
   const router = useRouter();
 
+  /** "작년 회차로 {year}년 초안 만들기": drafts for next year from this year's rounds. Existing rounds are never touched. */
+  async function copyYear(c: AdminCert) {
+    const year = Number(today.slice(0, 4)) + 1;
+    if (!window.confirm(`${c.name}의 ${year - 1}년 회차를 바탕으로 ${year}년 초안을 만들까요? 초안은 공식 공고를 확인해 저장하기 전까지 사용자에게 보이지 않습니다.`)) return;
+    const r = await postJson('/api/admin/exam-sessions/copy-year', 'POST', { certId: c.id, year });
+    if (!r.ok) {
+      setMessage(r.error);
+      return;
+    }
+    const json = r.json as { created: number; skipped: number };
+    setMessage(`${c.name} ${year}년 초안 ${json.created}개를 만들었습니다${json.skipped ? ` (이미 있는 ${json.skipped}개는 건너뜀)` : ''}. 공식 공고를 확인해 하나씩 저장하세요.`);
+    router.refresh();
+  }
+
   async function removeSession(s: AdminSession) {
     if (!window.confirm(`${s.certName} ${s.year}년 ${s.round}회 일정을 삭제할까요?`)) return;
     const res = await fetch(`/api/admin/exam-sessions/${s.id}`, { method: 'DELETE' });
@@ -117,8 +131,16 @@ export function ScheduleAdmin({ certs, sessions, today }: { certs: AdminCert[]; 
                   </td>
                   <td className="whitespace-nowrap px-4 py-3 text-slate-700">{c.source === 'qnet' ? 'Q-Net' : '수동 입력'}</td>
                   <td className="px-4 py-3 text-right">
-                    <button type="button" className={linkButtonClass} onClick={() => setEditingCert(c)}>
+                    <button type="button" className={`${linkButtonClass} mr-3`} onClick={() => setEditingCert(c)}>
                       수정
+                    </button>
+                    <button
+                      type="button"
+                      className="whitespace-nowrap text-sm font-medium text-indigo-700 hover:underline"
+                      onClick={() => copyYear(c)}
+                      data-testid="copy-year-button"
+                    >
+                      작년 회차로 {Number(today.slice(0, 4)) + 1}년 초안 만들기
                     </button>
                   </td>
                 </tr>
@@ -183,10 +205,15 @@ export function ScheduleAdmin({ certs, sessions, today }: { certs: AdminCert[]; 
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {sessions.map((s) => (
-                  <tr key={s.id} data-testid="admin-session-row">
+                  <tr key={s.id} data-testid="admin-session-row" data-draft={s.isDraft ? 'true' : 'false'}>
                     <td className="px-4 py-3 font-medium text-slate-900">{s.certName}</td>
                     <td className="whitespace-nowrap px-4 py-3 text-slate-700">
                       {s.year}년 {s.round}회{STAGE_LABEL[s.stage] ? ` ${STAGE_LABEL[s.stage]}` : ''}
+                      {s.isDraft && (
+                        <span className="ml-2 inline-flex whitespace-nowrap rounded-full border border-dashed border-slate-400 bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700" data-testid="draft-badge">
+                          초안
+                        </span>
+                      )}
                     </td>
                     <td className="px-4 py-3">
                       <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${REG_STATUS_BADGE[s.regStatus]}`}>
@@ -461,12 +488,16 @@ function SessionForm({
       </label>
       <div className="flex flex-wrap items-center gap-3 sm:col-span-2 lg:col-span-3">
         <button type="submit" disabled={pending} className={buttonClass}>
-          {pending ? '저장 중…' : '저장'}
+          {pending ? '저장 중…' : initial?.isDraft ? '공식 공고 확인 후 저장' : '저장'}
         </button>
         <button type="button" onClick={onCancel} disabled={pending} className="text-sm text-slate-600 hover:underline">
           취소
         </button>
-        <p className="text-xs text-slate-500">저장하면 최종 확인일이 오늘로 기록됩니다.</p>
+        <p className="text-xs text-slate-500">
+          {initial?.isDraft
+            ? '초안은 저장하기 전까지 사용자에게 보이지 않습니다. 공식 공고의 날짜를 확인해 저장하면 공개됩니다.'
+            : '저장하면 최종 확인일이 오늘로 기록됩니다.'}
+        </p>
         {error && (
           <p role="alert" className="text-sm text-rose-700">
             {error}

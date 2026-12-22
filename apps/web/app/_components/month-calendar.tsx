@@ -25,6 +25,9 @@ export function queryString(params: CalendarQuery): string {
   return s ? `?${s}` : '';
 }
 
+/** Predicted registration bars: diagonal hatching instead of a solid colour (the legend shows the same pattern). */
+const PREDICTED_HATCH = 'repeating-linear-gradient(135deg, rgb(100 116 139) 0 2px, rgb(226 232 240) 2px 4px)';
+
 const DAY_ROW_PX = 28; // space reserved for the day number, above the bars
 const LANE_PX = 7; // one registration bar
 const MAX_LANES = 3;
@@ -192,9 +195,15 @@ function WeekRow({
               data-session={b.sessionId}
               data-from={b.from}
               data-to={b.to}
-              title={`${b.certName} 접수 ${b.from.replaceAll('-', '.')} ~ ${b.to.replaceAll('-', '.')}`}
-              className={`absolute h-[5px] ${b.closingSoon ? EVENT_STYLE.deadline.bar : EVENT_STYLE.reg.bar} ${startsHere ? 'rounded-l-full' : ''} ${endsHere ? 'rounded-r-full' : ''}`}
-              style={{ left: `calc(${left}% + 3px)`, width: `calc(${width}% - 6px)`, top: `${barTop + b.lane * LANE_PX}px` }}
+              title={`${b.predicted ? '예상 ' : ''}${b.certName} 접수 ${b.from.replaceAll('-', '.')} ~ ${b.to.replaceAll('-', '.')}`}
+              data-predicted={b.predicted ? 'true' : 'false'}
+              className={`absolute h-[5px] ${b.predicted ? '' : b.closingSoon ? EVENT_STYLE.deadline.bar : EVENT_STYLE.reg.bar} ${startsHere ? 'rounded-l-full' : ''} ${endsHere ? 'rounded-r-full' : ''}`}
+              style={{
+                left: `calc(${left}% + 3px)`,
+                width: `calc(${width}% - 6px)`,
+                top: `${barTop + b.lane * LANE_PX}px`,
+                ...(b.predicted ? { backgroundImage: PREDICTED_HATCH } : {}),
+              }}
             />
           );
         })}
@@ -221,6 +230,10 @@ function Legend() {
       <li className="flex items-center gap-1.5">
         <span className={`inline-block h-2 w-2 rounded-full ${EVENT_STYLE.result.dot}`} aria-hidden="true" />
         {EVENT_STYLE.result.label}일
+      </li>
+      <li className="flex items-center gap-1.5" data-testid="legend-predicted">
+        <span className="inline-block h-1.5 w-5 rounded-full" style={{ backgroundImage: PREDICTED_HATCH }} aria-hidden="true" />
+        예상 일정 (작년 기준)
       </li>
     </ul>
   );
@@ -252,11 +265,16 @@ export function DayAgenda({
           {events.map((e) => {
             const tone = badgeKind(e, today);
             return (
-              <li key={`${e.kind}-${e.session.id}`} className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5">
+              <li key={`${e.kind}-${e.session.key}`} className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5">
                 <span className={`inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${EVENT_STYLE[tone].badge}`}>
                   {DAY_EVENT_SHORT[e.kind]}
                 </span>
-                <Link href={`/certs/${e.session.certSlug}?session=${e.session.id}#prepare`} className={`rounded font-medium text-slate-900 hover:underline ${FOCUS_RING}`}>
+                {e.session.predicted && (
+                  <span className="inline-flex whitespace-nowrap rounded-full border border-dashed border-slate-400 bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
+                    예상
+                  </span>
+                )}
+                <Link href={`/certs/${e.session.certSlug}?session=${encodeURIComponent(e.session.key)}#prepare`} className={`rounded font-medium text-slate-900 hover:underline ${FOCUS_RING}`}>
                   {e.session.certName}
                 </Link>
                 <span className="t-meta">{e.session.roundLabel}</span>

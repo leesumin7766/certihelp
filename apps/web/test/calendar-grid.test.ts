@@ -90,6 +90,8 @@ describe('TC-CAL-UNIT registration deadlines', () => {
 
 const sqld: CalSession = {
   id: 1,
+  key: '1',
+  predicted: false,
   certId: 1,
   certSlug: 'sqld',
   certName: 'SQLD',
@@ -101,6 +103,8 @@ const sqld: CalSession = {
 };
 const adsp: CalSession = {
   id: 2,
+  key: '2',
+  predicted: false,
   certId: 2,
   certSlug: 'adsp',
   certName: 'ADsP',

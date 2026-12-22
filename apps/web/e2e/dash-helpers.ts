@@ -15,9 +15,11 @@ export function seoulDay(n: number): string {
 
 export interface SessionSpec {
   certName: string;
+  /** The year field of the form. Defaults to this year (2026 in the E2E clock). */
+  year?: number;
   round: number;
-  regStart: string | null;
-  regEnd: string | null;
+  regStart?: string | null;
+  regEnd?: string | null;
   examStart: string;
   examEnd?: string | null;
   resultDate?: string | null;
@@ -40,7 +42,7 @@ export async function addSessionAsAdmin(browser: Browser, spec: SessionSpec, for
     await page.getByRole('button', { name: '새 회차 추가' }).click();
     const form = page.getByRole('form', { name: '회차 정보' });
     await form.getByLabel('자격증').selectOption({ label: spec.certName });
-    await form.getByLabel('연도').fill(seoulToday().slice(0, 4));
+    await form.getByLabel('연도').fill(String(spec.year ?? seoulToday().slice(0, 4)));
     await form.getByLabel('회차').fill(String(spec.round));
     if (spec.regStart) await form.getByLabel('접수 시작일').fill(spec.regStart);
     if (spec.regEnd) await form.getByLabel('접수 마감일').fill(spec.regEnd);
@@ -50,7 +52,9 @@ export async function addSessionAsAdmin(browser: Browser, spec: SessionSpec, for
     await form.getByLabel(/출처 URL/).fill(spec.sourceUrl);
     await form.getByRole('button', { name: '저장' }).click();
     await expect(page.getByRole('status').filter({ hasText: '일정을 저장했습니다' })).toBeVisible();
-    await expect(page.getByTestId('admin-session-row').filter({ hasText: `${spec.round}회` })).toBeVisible();
+    await expect(
+      page.getByTestId('admin-session-row').filter({ hasText: `${spec.year ?? seoulToday().slice(0, 4)}년 ${spec.round}회` }),
+    ).toBeVisible();
   } finally {
     await ctx.close();
   }

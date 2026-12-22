@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { createExamSession, todayInSeoul } from '@certihelp/core';
+import { createExamSession, linkPredictedGoals, todayInSeoul } from '@certihelp/core';
 import { getDb } from '@/lib/db';
 import { apiError, readBody } from '@/lib/http';
 import { requireApiAdmin } from '@/lib/session';
@@ -17,7 +17,10 @@ export async function POST(req: Request) {
   const { certId, ...session } = body.value as { certId?: unknown };
   if (typeof certId !== 'number' || !Number.isInteger(certId)) return apiError(400, '자격증을 선택하세요.');
   try {
-    const created = await createExamSession(await getDb(), certId, session, todayInSeoul());
+    const db = await getDb();
+    const created = await createExamSession(db, certId, session, todayInSeoul());
+    // A goal that waits for this predicted round is linked now, not on the next sync.
+    await linkPredictedGoals(db);
     return NextResponse.json({ session: created }, { status: 201 });
   } catch (err) {
     return apiError(400, err instanceof Error ? err.message : '일정을 저장하지 못했습니다.');

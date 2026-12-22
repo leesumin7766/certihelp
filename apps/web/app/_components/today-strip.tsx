@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { BellRing, CalendarRange, CheckCircle2, Target } from 'lucide-react';
 import type { GoalView, ScheduledSession } from '@certihelp/core';
 import { dailyQuota, diffDays } from '@/lib/calendar-grid';
-import { formatDate, sessionLabel } from '@/lib/schedule-labels';
+import { formatDate, prepareHrefFor, sessionLabel } from '@/lib/schedule-labels';
 import { dDayOf, registrationCountdown } from '@/lib/schedule-view';
 import { EVENT_STYLE } from '@/lib/event-style';
 import { buttonClass, FOCUS_RING } from './ui';
@@ -46,6 +46,7 @@ export function TodayStrip({
   signedIn,
   goals,
   openSessions,
+  soonSessions = [],
   closingSessions,
   wrongCount,
   wrongExamId,
@@ -54,27 +55,43 @@ export function TodayStrip({
   signedIn: boolean;
   goals: GoalView[];
   openSessions: ScheduledSession[];
+  /** Registrations that open soon (official or predicted), used when nothing is open right now. */
+  soonSessions?: ScheduledSession[];
   closingSessions: ScheduledSession[];
   wrongCount: number;
   wrongExamId: number | null;
 }) {
   if (!signedIn) {
     const next = openSessions[0] ?? null;
+    const soon = next ? null : (soonSessions[0] ?? null);
     return (
       <div data-testid="today-strip" className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1 md:mx-0 md:grid md:grid-cols-2 md:gap-4 md:overflow-visible md:px-0">
-        <section aria-labelledby="strip-next-open" className={`${CARD} border-emerald-200 bg-white`} data-testid="strip-open">
+        <section aria-labelledby="strip-next-open" className={`${CARD} ${next || !soon ? 'border-emerald-200' : 'border-sky-200'} bg-white`} data-testid="strip-open">
           <p className={TITLE}>
-            <span className={`h-2 w-2 rounded-full ${EVENT_STYLE.reg.dot}`} aria-hidden="true" />
-            <span id="strip-next-open">지금 접수 중인 시험</span>
+            <span className={`h-2 w-2 rounded-full ${next ? EVENT_STYLE.reg.dot : 'bg-sky-500'}`} aria-hidden="true" />
+            <span id="strip-next-open">{next || !soon ? '지금 접수 중인 시험' : '곧 접수 시작'}</span>
           </p>
           {next ? (
             <>
               <p className="t-section text-slate-900">{next.cert.name}</p>
-              <p className="t-meta">{sessionLabel(next)} · 접수 {formatDate(next.regEnd)}까지</p>
+              <p className="t-meta">{sessionLabel(next)} · 접수 {formatDate(next.regEnd)}까지{next.predicted ? ' · 예상' : ''}</p>
               <p className="t-num text-[15px] text-emerald-700">{registrationCountdown(next, today) ?? '접수 중'}</p>
               <div className="mt-auto flex flex-wrap gap-2 pt-1">
-                <Link href={`/certs/${next.cert.slug}?session=${next.id}#prepare`} className={buttonClass('primary', 'sm')}>
-                  이 시험 준비하기
+                <Link href={prepareHrefFor(next)} className={buttonClass('primary', 'sm')}>
+                  {next.predicted ? '이 회차로 준비하기' : '이 시험 준비하기'}
+                </Link>
+              </div>
+            </>
+          ) : soon ? (
+            <>
+              <p className="t-section text-slate-900">{soon.cert.name}</p>
+              <p className="t-meta">
+                {sessionLabel(soon)} · 접수 {formatDate(soon.regStart)}부터{soon.predicted ? ' · 예상' : ''}
+              </p>
+              <p className="t-num text-[15px] text-sky-700">{registrationCountdown(soon, today) ?? '접수 예정'}</p>
+              <div className="mt-auto flex flex-wrap gap-2 pt-1">
+                <Link href={prepareHrefFor(soon)} className={buttonClass('primary', 'sm')}>
+                  {soon.predicted ? '이 회차로 준비하기' : '이 시험 준비하기'}
                 </Link>
               </div>
             </>
@@ -132,11 +149,16 @@ export function TodayStrip({
           <div className="flex items-center gap-4">
             <div className="min-w-0 flex-1">
               <p className="t-num text-[34px] leading-none text-indigo-700" data-testid="strip-goal-dday">
-                {dDayOf(goal.targetDate, today)}
+                {goal.predicted ? `예상 ${dDayOf(goal.targetDate, today)}` : dDayOf(goal.targetDate, today)}
               </p>
               <p className="t-body mt-2 truncate font-semibold text-slate-900">{goal.cert.name}</p>
               <p className="t-meta">
-                {goal.session ? sessionLabel(goal.session) : '목표 날짜'} · {formatDate(goal.targetDate)}
+                {goal.session
+                  ? sessionLabel(goal.session)
+                  : goal.predicted
+                    ? `${goal.predicted.year}년 ${goal.predicted.round}회 예상`
+                    : '목표 날짜'}{' '}
+                · {formatDate(goal.targetDate)}
               </p>
             </div>
             <ProgressRing value={progressPct} label="문제 풀이 진행률" />
@@ -190,8 +212,11 @@ export function TodayStrip({
         {closingSessions.length > 0 ? (
           <ul className="space-y-2">
             {closingSessions.slice(0, 2).map((s) => (
-              <li key={s.id} className="flex items-baseline justify-between gap-2">
-                <span className="min-w-0 truncate text-[15px] font-medium text-slate-900">{s.cert.name}</span>
+              <li key={s.key} className="flex items-baseline justify-between gap-2">
+                <span className="min-w-0 truncate text-[15px] font-medium text-slate-900">
+                  {s.cert.name}
+                  {s.predicted && <span className="ml-1.5 text-xs font-normal text-slate-600">(예상)</span>}
+                </span>
                 <span className="t-num shrink-0 whitespace-nowrap text-[14px] text-rose-700">
                   {diffDays(today, s.regEnd!) === 0 ? '오늘 마감' : `D-${diffDays(today, s.regEnd!)} 마감`}
                 </span>

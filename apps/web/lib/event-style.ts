@@ -38,6 +38,11 @@ export const EVENT_STYLE: Record<
   },
 };
 
+/** The 예상 (predicted) badge: slate with text, so it never reads as an official date. */
+export const PREDICTED_BADGE_CLASS = 'bg-slate-100 text-slate-700 ring-1 ring-inset ring-slate-400 border border-dashed border-slate-400';
+/** Dashed outline for predicted cards and bars. */
+export const PREDICTED_BORDER_CLASS = 'border-dashed border-slate-400';
+
 /** Registration status badges (open, upcoming, …). Shared by the schedule table, cards and the agenda. */
 export const REG_STATUS_BADGE_CLASS = {
   open: 'bg-emerald-100 text-emerald-800 ring-1 ring-inset ring-emerald-200',

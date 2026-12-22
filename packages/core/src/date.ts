@@ -37,3 +37,29 @@ export function formatDDay(n: number): string {
   if (n === 0) return 'D-Day';
   return `D+${-n}`;
 }
+
+function isLeapYear(year: number): boolean {
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
+
+/** The same calendar date (month and day) in `year`; Feb 29 falls back to Feb 28 in a common year. */
+export function sameDateInYear(date: string, year: number): string {
+  const md = date.slice(5);
+  if (md === '02-29' && !isLeapYear(year)) return `${year}-02-28`;
+  return `${year}-${md}`;
+}
+
+/** 52 weeks: the shift that keeps the weekday when a round moves to the next year. */
+const YEAR_SHIFT_DAYS = 364;
+
+/**
+ * Moves one date one calendar year forward: last year's round (or its registration) becomes this year's. Shifting by 52
+ * weeks keeps the weekday. When that lands more than three days before the same calendar date (one year on), a week is
+ * added, so the date stays close to its anniversary. Used by predicted rounds and the admin's yearly drafts.
+ */
+export function shiftOneYear(date: string): string {
+  let shifted = addDays(date, YEAR_SHIFT_DAYS);
+  const anchor = sameDateInYear(date, Number(date.slice(0, 4)) + 1);
+  if (daysBetween(shifted, anchor) > 3) shifted = addDays(shifted, 7);
+  return shifted;
+}

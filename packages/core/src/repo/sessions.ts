@@ -9,7 +9,8 @@ import {
   type ScheduledSession,
   type SessionStage,
 } from '../schema';
-import { addDays } from '../date';
+import { addDays, shiftOneYear } from '../date';
+import { QNET_SOURCE_URL } from '../qnet';
 import { all, get, parseOrThrow } from './util';
 
 interface SessionRow {
@@ -27,6 +28,7 @@ interface SessionRow {
   source_url: string | null;
   checked_at: string | null;
   extra_reg_windows: string | null;
+  is_draft: number;
 }
 
 /** Sessions stay on the schedule pages for this many days after the exam's last day. */
@@ -48,6 +50,27 @@ function toSession(r: SessionRow): ExamSession {
     sourceUrl: r.source_url,
     checkedAt: r.checked_at,
     extraRegWindows: parseExtraWindows(r.extra_reg_windows),
+    isDraft: r.is_draft === 1,
+  };
+}
+
+/** A stored session as the schedule pages get it: its key is its id, it is never predicted. */
+function toScheduledRow(r: ScheduledRow, today: string): ScheduledSession {
+  const session = toSession(r);
+  return {
+    ...session,
+    cert: {
+      id: r.cert_id,
+      slug: r.c_slug,
+      name: r.c_name,
+      category: r.c_category,
+      organizer: r.c_organizer,
+      officialUrl: r.c_official_url,
+    },
+    regStatus: registrationStatus(session, today),
+    key: String(session.id),
+    predicted: false,
+    basedOn: null,
   };
 }
 
@@ -110,13 +133,16 @@ export async function createExamSession(db: Db, certId: number, input: unknown, 
   }
 }
 
-/** Admin: updates a session (checked_at becomes `today`). Null when the id does not exist. */
+/**
+ * Admin: updates a session (checked_at becomes `today`). Saving also publishes a draft (is_draft = 0): the admin has
+ * checked the official announcement by then. Null when the id does not exist.
+ */
 export async function updateExamSession(db: Db, id: number, input: unknown, today: string): Promise<ExamSession | null> {
   const v = parseOrThrow(ExamSessionInput, input);
   try {
     const res = await db.execute({
       sql: `UPDATE exam_sessions SET year = ?, round = ?, stage = ?, reg_start = ?, reg_end = ?, exam_start = ?,
-              exam_end = ?, result_date = ?, source = ?, source_url = ?, checked_at = ?
+              exam_end = ?, result_date = ?, source = ?, source_url = ?, checked_at = ?, is_draft = 0
             WHERE id = ? RETURNING *`,
       args: [
         v.year,
@@ -138,6 +164,67 @@ export async function updateExamSession(db: Db, id: number, input: unknown, toda
     if (isUniqueViolation(err)) throw new Error(UNIQUE_MESSAGE);
     throw err;
   }
+}
+
+/**
+ * Admin: copies last year's rounds of one certification into drafts for `year` (the yearly "작년 회차로 초안 만들기").
+ * Every stored, non-draft round of year-1 gets a row in `year` with its dates moved one year on (shiftOneYear), source 'manual',
+ * source_url = the certification's official page, checked_at NULL and is_draft = 1. Rounds that already exist in `year`
+ * (drafts included) are skipped, never overwritten. Drafts are invisible to users until saved (updateExamSession).
+ */
+export async function copyYearAsDrafts(
+  db: Db,
+  certId: number,
+  year: number,
+): Promise<{ created: number; skipped: number; sessions: ExamSession[] }> {
+  const cert = await get<{ official_url: string | null; source: string }>(
+    db,
+    'SELECT official_url, source FROM certifications WHERE id = ?',
+    certId,
+  );
+  if (!cert) throw new Error('자격증을 찾을 수 없습니다');
+  if (year < 2001 || year > 2100) throw new Error('연도는 2001 이상이어야 합니다');
+  const basis = await all<SessionRow>(
+    db,
+    'SELECT * FROM exam_sessions WHERE cert_id = ? AND year = ? AND is_draft = 0 ORDER BY exam_start, id',
+    certId,
+    year - 1,
+  );
+  const existing = new Set(
+    (await all<{ round: number; stage: string }>(db, 'SELECT round, stage FROM exam_sessions WHERE cert_id = ? AND year = ?', certId, year)).map(
+      (r) => `${r.round}|${r.stage}`,
+    ),
+  );
+  const sourceUrl = cert.source === 'qnet' ? QNET_SOURCE_URL : cert.official_url;
+  const sessions: ExamSession[] = [];
+  let skipped = 0;
+  for (const b of basis) {
+    if (existing.has(`${b.round}|${b.stage}`)) {
+      skipped++;
+      continue;
+    }
+    const at = (d: string | null) => (d ? shiftOneYear(d) : null);
+    const res = await db.execute({
+      sql: `INSERT INTO exam_sessions
+              (cert_id, year, round, stage, reg_start, reg_end, exam_start, exam_end, result_date, source, source_url, checked_at, is_draft)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'manual', ?, NULL, 1)
+            RETURNING *`,
+      args: [
+        certId,
+        year,
+        b.round,
+        b.stage,
+        at(b.reg_start),
+        at(b.reg_end),
+        shiftOneYear(b.exam_start),
+        at(b.exam_end),
+        at(b.result_date),
+        sourceUrl,
+      ],
+    });
+    sessions.push(toSession(res.rows[0] as unknown as SessionRow));
+  }
+  return { created: sessions.length, skipped, sessions };
 }
 
 export async function deleteExamSession(db: Db, id: number): Promise<boolean> {
@@ -181,23 +268,12 @@ export async function listScheduled(db: Db, today: string, filters: ScheduleFilt
     `SELECT s.*, c.slug AS c_slug, c.name AS c_name, c.category AS c_category, c.organizer AS c_organizer,
             c.official_url AS c_official_url
        FROM exam_sessions s JOIN certifications c ON c.id = s.cert_id
-      WHERE COALESCE(s.exam_end, s.exam_start) >= ?
+      WHERE COALESCE(s.exam_end, s.exam_start) >= ? AND s.is_draft = 0
       ORDER BY s.exam_start, s.id`,
     addDays(today, -SHOW_AFTER_END_DAYS),
   );
   return rows
-    .map((r) => ({
-      ...toSession(r),
-      cert: {
-        id: r.cert_id,
-        slug: r.c_slug,
-        name: r.c_name,
-        category: r.c_category,
-        organizer: r.c_organizer,
-        officialUrl: r.c_official_url,
-      },
-      regStatus: registrationStatus(toSession(r), today),
-    }))
+    .map((r) => toScheduledRow(r, today))
     .filter((s) => (!filters.certSlug || s.cert.slug === filters.certSlug))
     .filter((s) => (!filters.category || s.cert.category === filters.category))
     .filter((s) => (!filters.regStatus || s.regStatus === filters.regStatus));
@@ -213,24 +289,34 @@ export async function listSessionsInRange(db: Db, today: string, from: string, t
     `SELECT s.*, c.slug AS c_slug, c.name AS c_name, c.category AS c_category, c.organizer AS c_organizer,
             c.official_url AS c_official_url
        FROM exam_sessions s JOIN certifications c ON c.id = s.cert_id
-      WHERE COALESCE(s.reg_start, s.exam_start) <= ?
+      WHERE s.is_draft = 0
+        AND COALESCE(s.reg_start, s.exam_start) <= ?
         AND MAX(s.exam_start, COALESCE(s.exam_end, ''), COALESCE(s.reg_end, ''), COALESCE(s.result_date, '')) >= ?
       ORDER BY s.exam_start, s.id`,
     to,
     from,
   );
-  return rows.map((r) => ({
-    ...toSession(r),
-    cert: {
-      id: r.cert_id,
-      slug: r.c_slug,
-      name: r.c_name,
-      category: r.c_category,
-      organizer: r.c_organizer,
-      officialUrl: r.c_official_url,
-    },
-    regStatus: registrationStatus(toSession(r), today),
-  }));
+  return rows.map((r) => toScheduledRow(r, today));
+}
+
+/**
+ * Rounds whose exam is over (any year), newest first, for the "지난 일정" section. Filters as in listScheduled.
+ * Predicted rounds are never past, and drafts are left out.
+ */
+export async function listPastSessions(db: Db, today: string, filters: ScheduleFilters = {}): Promise<ScheduledSession[]> {
+  const rows = await all<ScheduledRow>(
+    db,
+    `SELECT s.*, c.slug AS c_slug, c.name AS c_name, c.category AS c_category, c.organizer AS c_organizer,
+            c.official_url AS c_official_url
+       FROM exam_sessions s JOIN certifications c ON c.id = s.cert_id
+      WHERE s.is_draft = 0 AND COALESCE(s.exam_end, s.exam_start) < ?
+      ORDER BY s.exam_start DESC, s.id DESC`,
+    today,
+  );
+  return rows
+    .map((r) => toScheduledRow(r, today))
+    .filter((s) => (!filters.certSlug || s.cert.slug === filters.certSlug))
+    .filter((s) => (!filters.category || s.cert.category === filters.category));
 }
 
 /** 지금 접수 중: registration open today, closing soonest first. */

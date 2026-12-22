@@ -1,15 +1,20 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { CalendarPlus, ExternalLink, ChevronRight } from 'lucide-react';
-import { getCertificationBySlug, listUpcoming, todayInSeoul } from '@certihelp/core';
+import {
+  getCertificationBySlug,
+  listPastSessions,
+  listScheduledWithPredictions,
+  todayInSeoul,
+} from '@certihelp/core';
 import { getDb } from '@/lib/db';
 import { getCurrentUser } from '@/lib/session';
 import { getFavoriteCertIds } from '@/lib/favorites';
 import { parseId } from '@/lib/http';
-import { formatDate, sessionLabel } from '@/lib/schedule-labels';
+import { formatDate, prepareHrefFor, sessionLabel } from '@/lib/schedule-labels';
 import { dDayOf, nextEvent } from '@/lib/schedule-view';
-import { EVENT_STYLE } from '@/lib/event-style';
-import { DISCLAIMER, RegBadge, SourceLine, calendarHref } from '../../_components/schedule-ui';
+import { EVENT_STYLE, PREDICTED_BORDER_CLASS } from '@/lib/event-style';
+import { DISCLAIMER, PredictedBadge, RegBadge, SourceLine, calendarHref } from '../../_components/schedule-ui';
 import { FavoriteButton } from '../../_components/favorite-button';
 import { Badge, Card, EmptyState, FOCUS_RING, buttonClass } from '../../_components/ui';
 import { PrepareForm, type PrepareSession } from './prepare-form';
@@ -20,6 +25,13 @@ type Search = Record<string, string | string[] | undefined>;
 
 function first(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
+}
+
+/** A session key from a URL: a session id, or a predicted key. Anything else is ignored. */
+function keyParam(value: string | undefined): string | null {
+  if (!value) return null;
+  if (/^pred:\d+:\d{4}:\d+:(written|practical|single)$/.test(value)) return value;
+  return parseId(value) !== null ? value : null;
 }
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
@@ -42,13 +54,22 @@ export default async function CertificationPage({
   if (!cert) notFound();
   const today = todayInSeoul();
   const user = await getCurrentUser();
-  const [sessions, favIds] = await Promise.all([listUpcoming(db, today, { certSlug: cert.slug }), getFavoriteCertIds(user)]);
-  const preselected = parseId(first((await searchParams).session) ?? '');
+  const [allSessions, pastSessions, favIds] = await Promise.all([
+    listScheduledWithPredictions(db, today, { certSlug: cert.slug }),
+    listPastSessions(db, today, { certSlug: cert.slug }),
+    getFavoriteCertIds(user),
+  ]);
+  // Upcoming: exams not over yet, predicted rounds included (labelled 예상). Past rounds are in their own collapsible list.
+  const sessions = allSessions.filter((s) => s.regStatus !== 'ended');
+  const preselected = keyParam(first((await searchParams).session));
 
   const prepareSessions: PrepareSession[] = sessions.map((s) => ({
-    id: s.id,
-    label: `${sessionLabel(s)} · 시험일 ${formatDate(s.examStart)}`,
+    key: s.key,
+    label: s.predicted
+      ? `${sessionLabel(s)} · 예상 시험일 ${formatDate(s.examStart)}`
+      : `${sessionLabel(s)} · 시험일 ${formatDate(s.examStart)}`,
     examStart: s.examStart,
+    predicted: s.predicted,
   }));
 
   const passRule = cert.passRule
@@ -163,13 +184,14 @@ export default async function CertificationPage({
                     { k: 'result', label: '합격 발표', date: s.resultDate },
                   ].filter((e): e is { k: string; label: string; date: string } => e.date !== null);
                   return (
-                    <li key={s.id} className="relative pl-6" data-testid="session-timeline-item">
-                      <span className="absolute left-0 top-1.5 h-3 w-3 rounded-full border-2 border-white bg-indigo-600 ring-1 ring-indigo-200" aria-hidden="true" />
-                      <Card className="space-y-3">
+                    <li key={s.key} className="relative pl-6" data-testid="session-timeline-item" data-predicted={s.predicted ? 'true' : 'false'}>
+                      <span className={`absolute left-0 top-1.5 h-3 w-3 rounded-full border-2 border-white ring-1 ${s.predicted ? 'bg-slate-400 ring-slate-300' : 'bg-indigo-600 ring-indigo-200'}`} aria-hidden="true" />
+                      <Card className={`space-y-3 ${s.predicted ? `${PREDICTED_BORDER_CLASS}` : ''}`}>
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <p className="t-body font-semibold text-slate-900">
                             {sessionLabel(s)}{' '}
-                            <span className="text-slate-500">· 시험일 {formatDate(s.examStart)}</span>{' '}
+                            {s.predicted && <PredictedBadge />}{' '}
+                            <span className="text-slate-500">· {s.predicted ? '예상 ' : ''}시험일 {formatDate(s.examStart)}</span>{' '}
                             <span className="t-num whitespace-nowrap text-indigo-700">({dDayOf(s.examStart, today)})</span>
                           </p>
                           <RegBadge status={s.regStatus} />
@@ -189,12 +211,12 @@ export default async function CertificationPage({
                         {next && <p className="t-meta">다음 일정: {next.label} · {formatDate(next.date)}</p>}
                         <SourceLine session={s} />
                         <div className="flex flex-wrap gap-2">
-                          <a href={calendarHref(s.id)} className={buttonClass('ghost', 'sm')}>
+                          <a href={calendarHref(s.key)} className={buttonClass('ghost', 'sm')}>
                             <CalendarPlus aria-hidden="true" className="h-3.5 w-3.5" />
                             캘린더에 추가
                           </a>
-                          <Link href={`/certs/${cert.slug}?session=${s.id}#prepare`} className={buttonClass("ghost", "sm")}>
-                            이 회차 준비하기
+                          <Link href={prepareHrefFor(s)} className={buttonClass('ghost', 'sm')}>
+                            {s.predicted ? '이 회차로 준비하기' : '이 회차 준비하기'}
                             <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />
                           </Link>
                         </div>
@@ -205,6 +227,28 @@ export default async function CertificationPage({
               </ol>
             )}
           </section>
+
+          {pastSessions.length > 0 && (
+            <details className="group rounded-2xl border border-slate-200 bg-white p-5" data-testid="past-rounds">
+              <summary className={`cursor-pointer list-none text-[15px] font-semibold text-slate-900 ${FOCUS_RING} rounded`}>
+                지난 회차 ({pastSessions.length})
+                <span className="t-meta ml-2 font-normal">최근 순 · 펼쳐서 보기</span>
+              </summary>
+              <ul className="mt-4 divide-y divide-slate-100">
+                {pastSessions.map((s) => (
+                  <li key={s.key} className="flex flex-wrap items-center justify-between gap-2 py-3 text-[14px]" data-testid="past-round">
+                    <div className="min-w-0">
+                      <p className="font-medium text-slate-900">{sessionLabel(s)}</p>
+                      <p className="t-meta">시험일 {formatDate(s.examStart)} · 발표 {formatDate(s.resultDate)}</p>
+                    </div>
+                    <div className="min-w-0 text-right">
+                      <SourceLine session={s} />
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
 
           <p className="t-meta border-t border-slate-200 pt-5">{DISCLAIMER}</p>
         </div>
@@ -219,10 +263,10 @@ export default async function CertificationPage({
               certSlug={cert.slug}
               certName={cert.name}
               sessions={prepareSessions}
-              preselectedSessionId={preselected}
+              preselectedKey={preselected}
               today={today}
               signedIn={user !== null}
-              returnPath={`/certs/${cert.slug}${preselected ? `?session=${preselected}` : ''}`}
+              returnPath={`/certs/${cert.slug}${preselected ? `?session=${encodeURIComponent(preselected)}` : ''}`}
             />
           </section>
         </aside>

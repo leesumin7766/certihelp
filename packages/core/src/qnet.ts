@@ -8,6 +8,9 @@
 import { type RegWindow, type SessionStage } from './schema';
 import { isIsoDate } from './date';
 
+/** Where a person checks the Q-Net schedule by hand. Stored on synced rows; predicted rounds of Q-Net certifications link here. */
+export const QNET_SOURCE_URL = 'https://www.q-net.or.kr/crf021.do?id=crf02101&gSite=Q&gId=';
+
 /** One item of getQualExamSchdList, as the API returns it (every value is a string; dates are YYYYMMDD or ""). */
 export interface QnetRawItem {
   implYy?: string | number;

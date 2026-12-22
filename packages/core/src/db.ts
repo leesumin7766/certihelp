@@ -254,6 +254,10 @@ const MIGRATIONS: Migration[] = [
   // exam_id had to become nullable, which SQLite cannot do with ALTER: the table is rebuilt in this step (see
   // migrateSharedBankStep). Question reports are new.
   migrateSharedBankStep,
+  // v12, predicted sessions and drafts (docs/UX-REVIEW-2026-12.md #2, #5): goals may point at a predicted round
+  // (pred_* columns, linked to the real session once it is published) and get a notice when the date changes.
+  // exam_sessions.is_draft hides admin drafts (copied from last year) from users until they are saved. Guarded.
+  migrateDraftsAndPredictionsStep,
 ];
 
 const V8_SQL = `
@@ -279,6 +283,24 @@ async function migrateAttemptJudgementStep(t: Transaction): Promise<void> {
   if (!cols.some((c) => c.name === 'failed_subjects')) {
     await t.execute('ALTER TABLE attempts ADD COLUMN failed_subjects TEXT');
   }
+}
+
+async function migrateDraftsAndPredictionsStep(t: Transaction): Promise<void> {
+  const sessionCols = (await t.execute('PRAGMA table_info(exam_sessions)')).rows;
+  if (!sessionCols.some((c) => c.name === 'is_draft')) {
+    await t.execute('ALTER TABLE exam_sessions ADD COLUMN is_draft INTEGER NOT NULL DEFAULT 0 CHECK (is_draft IN (0, 1))');
+  }
+  const goalCols = (await t.execute('PRAGMA table_info(user_goals)')).rows;
+  const goalAlters: [column: string, sql: string][] = [
+    ['pred_year', 'ALTER TABLE user_goals ADD COLUMN pred_year INTEGER'],
+    ['pred_round', 'ALTER TABLE user_goals ADD COLUMN pred_round INTEGER'],
+    ['pred_stage', "ALTER TABLE user_goals ADD COLUMN pred_stage TEXT CHECK (pred_stage IN ('written', 'practical', 'single'))"],
+    ['date_change_notice', 'ALTER TABLE user_goals ADD COLUMN date_change_notice TEXT'],
+  ];
+  for (const [column, sql] of goalAlters) {
+    if (!goalCols.some((c) => c.name === column)) await t.execute(sql);
+  }
+  await t.execute('CREATE INDEX IF NOT EXISTS idx_exam_sessions_cert_year ON exam_sessions(cert_id, year)');
 }
 
 const V11_QUESTION_COLUMNS =

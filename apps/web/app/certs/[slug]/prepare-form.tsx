@@ -5,9 +5,11 @@ import { useState, type FormEvent } from 'react';
 import { Button, LinkButton } from '../../_components/ui';
 
 export interface PrepareSession {
-  id: number;
+  /** The session id, or the predicted key `pred:…` (a goal then waits for the official round). */
+  key: string;
   label: string;
   examStart: string;
+  predicted: boolean;
 }
 
 const inputClass =
@@ -21,7 +23,7 @@ export function PrepareForm({
   certSlug,
   certName,
   sessions,
-  preselectedSessionId,
+  preselectedKey,
   today,
   signedIn,
   returnPath,
@@ -29,16 +31,16 @@ export function PrepareForm({
   certSlug: string;
   certName: string;
   sessions: PrepareSession[];
-  preselectedSessionId: number | null;
+  preselectedKey: string | null;
   today: string;
   signedIn: boolean;
   returnPath: string;
 }) {
   const initial =
-    preselectedSessionId !== null && sessions.some((s) => s.id === preselectedSessionId)
-      ? String(preselectedSessionId)
+    preselectedKey !== null && sessions.some((s) => s.key === preselectedKey)
+      ? preselectedKey
       : sessions.length > 0
-        ? String(sessions[0].id)
+        ? sessions[0].key
         : 'custom';
   const [choice, setChoice] = useState(initial);
   const [customDate, setCustomDate] = useState('');
@@ -66,7 +68,9 @@ export function PrepareForm({
     const body =
       choice === 'custom'
         ? { certSlug, targetDate: customDate || null, createStudySpace: createSpace }
-        : { certSlug, sessionId: Number(choice), createStudySpace: createSpace };
+        : choice.startsWith('pred:')
+          ? { certSlug, predictedKey: choice, createStudySpace: createSpace }
+          : { certSlug, sessionId: Number(choice), createStudySpace: createSpace };
     setPending(true);
     setError(null);
     try {
@@ -112,18 +116,26 @@ export function PrepareForm({
       <fieldset className="space-y-2">
         <legend className="t-body font-medium text-slate-800">응시할 회차</legend>
         {sessions.map((s) => (
-          <label key={s.id} className="flex items-center gap-2 text-[15px] text-slate-800">
+          <label key={s.key} className="flex items-center gap-2 text-[15px] text-slate-800" data-predicted={s.predicted ? 'true' : 'false'}>
             <input
               type="radio"
               name="session"
-              value={String(s.id)}
-              checked={choice === String(s.id)}
-              onChange={() => setChoice(String(s.id))}
+              value={s.key}
+              checked={choice === s.key}
+              onChange={() => setChoice(s.key)}
               className="h-4 w-4"
             />
             <span>{s.label}</span>
+            {s.predicted && (
+              <span className="inline-flex whitespace-nowrap rounded-full border border-dashed border-slate-400 bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
+                예상
+              </span>
+            )}
           </label>
         ))}
+        {sessions.some((s) => s.predicted) && (
+          <p className="pl-6 text-xs text-slate-500">예상 회차를 고르면 공식 일정이 나올 때 목표일을 자동으로 맞춰 드려요.</p>
+        )}
         <label className="flex items-center gap-2 text-[15px] text-slate-800">
           <input
             type="radio"

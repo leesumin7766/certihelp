@@ -5,7 +5,7 @@ import { type IcsEvent, goalEvent, sessionEvents } from '../ics';
 import { get, nowIso } from './util';
 import { listGoals } from './goals';
 import { listFavoriteCertIds } from './favorites';
-import { listScheduled } from './sessions';
+import { listScheduledWithPredictions } from '../predict';
 
 /** The user's feed token, or null when none was created yet. */
 export async function getCalendarToken(db: Db, userId: string): Promise<string | null> {
@@ -50,17 +50,17 @@ export async function findUserIdByCalendarToken(db: Db, token: string): Promise<
 
 /**
  * Events of the personal feed: every goal's exam date, and every registration/exam/result date of the sessions of the
- * favorite certifications. Sessions that ended more than a week ago are left out.
+ * favorite certifications, predicted rounds included (marked "[예상]"). Sessions that ended more than a week ago are left out.
  */
 export async function listCalendarFeedEvents(db: Db, userId: string, today: string): Promise<IcsEvent[]> {
   const cutoff = addDays(today, -7);
   const events: IcsEvent[] = [];
   for (const goal of await listGoals(db, userId, today)) {
-    events.push(goalEvent(goal));
+    events.push(goalEvent({ ...goal, predicted: goal.predicted !== null }));
   }
   const favorites = new Set(await listFavoriteCertIds(db, userId));
   if (favorites.size > 0) {
-    const sessions = (await listScheduled(db, today)).filter((s) => favorites.has(s.cert.id));
+    const sessions = (await listScheduledWithPredictions(db, today)).filter((s) => favorites.has(s.cert.id));
     for (const s of sessions) {
       if (s.examStart < cutoff) continue;
       events.push(...sessionEvents(s));
@@ -103,7 +103,7 @@ export async function getSessionForCalendar(
     `SELECT s.id, s.year, s.round, s.stage, s.reg_start, s.reg_end, s.exam_start, s.result_date, s.source_url,
             c.name AS c_name, c.official_url AS c_official_url
        FROM exam_sessions s JOIN certifications c ON c.id = s.cert_id
-      WHERE s.id = ?`,
+      WHERE s.id = ? AND s.is_draft = 0`,
     sessionId,
   );
   if (!r) return null;

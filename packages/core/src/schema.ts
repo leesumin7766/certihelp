@@ -375,12 +375,31 @@ export interface ExamSession {
   checkedAt: string | null;
   /** Extra registration windows (추가 접수) reported by the sync; empty when there are none. */
   extraRegWindows: RegWindow[];
+  /** Admin draft copied from last year: stored, but hidden from every user-facing list until it is saved. */
+  isDraft: boolean;
 }
 
 /** An exam session with its certification (what the schedule pages show). */
 export interface ScheduledSession extends ExamSession {
   cert: Pick<Certification, 'id' | 'slug' | 'name' | 'category' | 'organizer' | 'officialUrl'>;
   regStatus: RegStatus;
+  /**
+   * Identity in URLs, forms and React keys: the session id for a stored session ("12"), or
+   * `pred:<certId>:<year>:<round>:<stage>` for a predicted one (see predict.ts).
+   */
+  key: string;
+  /** True for a predicted round (computed from last year's schedule, never stored). `id` is negative then. */
+  predicted: boolean;
+  /** For a predicted round: the stored session of the previous year it was computed from. */
+  basedOn: { year: number; sessionId: number } | null;
+}
+
+/** A notice that a goal's predicted date became the official one (shown once, then dismissed). */
+export interface DateChangeNotice {
+  from: string;
+  to: string;
+  sessionId: number;
+  at: string;
 }
 
 export interface Goal {
@@ -392,6 +411,11 @@ export interface Goal {
   status: GoalStatus;
   examId: number | null;
   createdAt: string;
+  /** Set while the goal waits for an official round: the predicted round it was made on (session_id is null then). */
+  predYear: number | null;
+  predRound: number | null;
+  predStage: SessionStage | null;
+  dateChangeNotice: DateChangeNotice | null;
 }
 
 const optionalText = (max: number) =>
@@ -505,11 +529,18 @@ export const GoalInput = z
   .object({
     certSlug: z.string({ error: '자격증을 선택하세요' }).trim().min(1, '자격증을 선택하세요'),
     sessionId: z.number().int().positive().nullish().transform((v) => v ?? null),
+    /** A predicted round: "pred:<certId>:<year>:<round>:<stage>" (see predict.ts). */
+    predictedKey: z
+      .string()
+      .trim()
+      .regex(/^pred:\d+:\d{4}:\d+:(written|practical|single)$/, '예상 회차 형식이 올바르지 않습니다')
+      .nullish()
+      .transform((v) => v ?? null),
     targetDate: isoDateField('목표 날짜'),
     createStudySpace: z.boolean().default(true),
   })
   .superRefine((g, ctx) => {
-    if (g.sessionId === null && g.targetDate === null) {
+    if (g.sessionId === null && g.predictedKey === null && g.targetDate === null) {
       ctx.addIssue({ code: 'custom', path: ['sessionId'], message: '시험 회차를 고르거나 목표 날짜를 입력하세요' });
     }
   });

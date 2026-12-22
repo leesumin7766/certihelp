@@ -34,7 +34,10 @@ export function dDayOf(targetDate: string, today: string): string {
   return formatDDay(daysBetween(today, targetDate));
 }
 
-/** Where the "접수 공고 보기" button goes: the session's own announcement, else the agency's site. */
+/**
+ * Where a session's page-link to the official site goes: the session's own announcement, else the agency's site. A predicted
+ * round has no announcement yet, so it links to the official schedule page (the source_url the prediction carries).
+ */
 export function announcementUrl(s: Pick<ScheduledSession, 'sourceUrl'> & { cert: { officialUrl: string | null } }): string | null {
   return s.sourceUrl ?? s.cert.officialUrl;
 }
@@ -50,6 +53,8 @@ export function checkedLabel(checkedAt: string | null): string {
 export function toCalSession(s: ScheduledSession): CalSession {
   return {
     id: s.id,
+    key: s.key,
+    predicted: s.predicted,
     certId: s.cert.id,
     certSlug: s.cert.slug,
     certName: s.cert.name,

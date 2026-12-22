@@ -7,7 +7,9 @@
 import { type Db, type Conn, withTx } from '../db';
 import { type RegWindow } from '../schema';
 import { all, get, nowIso } from './util';
+import { linkPredictedGoals } from './goals';
 import {
+  QNET_SOURCE_URL,
   type QnetRawItem,
   type QnetSessionValue,
   mapToSessions,
@@ -15,8 +17,7 @@ import {
   parseQnetItem,
 } from '../qnet';
 
-/** Where a person checks the schedule by hand. Stored on every synced row. */
-export const QNET_SOURCE_URL = 'https://www.q-net.or.kr/crf021.do?id=crf02101&gSite=Q&gId=';
+export { QNET_SOURCE_URL } from '../qnet';
 export const SYNC_SOURCE = 'qnet';
 const PAGE_SIZE = 50;
 const MAX_PAGES = 20;
@@ -72,6 +73,7 @@ interface ExistingRow {
   result_date: string | null;
   source_url: string | null;
   extra_reg_windows: string | null;
+  is_draft: number;
 }
 
 export interface SyncRunRow {
@@ -152,15 +154,16 @@ async function applySessions(
     const key = keyOf(v);
     seen.add(key);
     const row = byKey.get(key);
-    if (row && row.source === 'manual') {
+    // A manual row is kept as entered. A draft (admin copy of last year) is not a decision yet: the official row replaces it.
+    if (row && row.source === 'manual' && row.is_draft === 0) {
       counts.skippedManual++;
       continue;
     }
     if (row) {
-      const changed = differs(row, v);
+      const changed = differs(row, v) || row.is_draft === 1 || row.source !== 'qnet';
       await t.execute({
         sql: `UPDATE exam_sessions SET reg_start = ?, reg_end = ?, exam_start = ?, exam_end = ?, result_date = ?,
-                source_url = ?, extra_reg_windows = ?, checked_at = ?
+                source_url = ?, extra_reg_windows = ?, checked_at = ?, source = 'qnet', is_draft = 0
               WHERE id = ?`,
         args: [v.regStart, v.regEnd, v.examStart, v.examEnd, v.resultDate, QNET_SOURCE_URL, extraJson(v.extraRegWindows), today, row.id],
       });
@@ -250,6 +253,9 @@ export async function syncQnetSchedules(db: Db, opts: SyncOptions): Promise<Sync
       const c = await applySessions(t, values, years, opts.today);
       return { ...c, mapped: values.length, conflicts: conflicts.length };
     });
+
+    // Goals that wait for a predicted round may now have their official round.
+    await linkPredictedGoals(db);
 
     const finishedAt = nowIso();
     await db.execute({

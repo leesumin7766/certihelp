@@ -5,6 +5,10 @@ import { closingSoon, diffDays, weekStartOf, addDaysYmd } from './calendar-grid'
 /** The subset of a scheduled session the calendar needs. */
 export interface CalSession {
   id: number;
+  /** Identity in links and keys: the session id, or the predicted key (see core predict.ts). */
+  key: string;
+  /** A predicted round: drawn dashed and labelled 예상. */
+  predicted: boolean;
   certId: number;
   certSlug: string;
   certName: string;
@@ -50,6 +54,8 @@ export function dayKinds(sessions: CalSession[], date: string): DayEventKind[] {
 
 export interface RegBar {
   sessionId: number;
+  sessionKey: string;
+  predicted: boolean;
   certName: string;
   /** 0 = Sunday … 6 = Saturday, inclusive */
   startCol: number;
@@ -88,6 +94,8 @@ export function regBarsForWeek(sessions: CalSession[], weekDates: string[], toda
     }
     bars.push({
       sessionId: s.id,
+      sessionKey: s.key,
+      predicted: s.predicted,
       certName: s.certName,
       startCol,
       endCol,

@@ -4,9 +4,8 @@ import {
   getDashboardStats,
   listFavoriteCertIds,
   listGoals,
-  listOpenForRegistration,
-  listScheduled,
-  listSessionsInRange,
+  listScheduledWithPredictions,
+  listSessionsInRangeWithPredictions,
   todayInSeoul,
   type ScheduledSession,
 } from '@certihelp/core';
@@ -26,6 +25,7 @@ import { AgendaList } from './_components/agenda-list';
 import { OnboardingCard } from './_components/onboarding-card';
 import { Card, LinkButton, SectionHeader, Tabs, EmptyState, FOCUS_RING } from './_components/ui';
 import { dDayOf } from '@/lib/schedule-view';
+import { formatDate } from '@/lib/schedule-labels';
 
 export const dynamic = 'force-dynamic';
 
@@ -45,13 +45,17 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const today = todayInSeoul();
   const user = await getCurrentUser();
   const db = await getDb();
-  const [all, open, goals, stats, favIds] = await Promise.all([
-    listScheduled(db, today),
-    listOpenForRegistration(db, today),
+  const [all, goals, stats, favIds] = await Promise.all([
+    listScheduledWithPredictions(db, today),
     user ? listGoals(db, user.id, today) : Promise.resolve([]),
     user ? getDashboardStats(db, user.id, today) : Promise.resolve(null),
     getFavoriteCertIds(user),
   ]);
+  // Open registrations and upcoming ones, predicted rounds included (they are labelled 예상 wherever they appear).
+  const open = all.filter((s) => s.regStatus === 'open').sort((a, b) => (a.regEnd ?? '').localeCompare(b.regEnd ?? '') || a.examStart.localeCompare(b.examStart));
+  const soonRegistration = all
+    .filter((s) => s.regStatus === 'upcoming' && s.regStart !== null)
+    .sort((a, b) => (a.regStart ?? '').localeCompare(b.regStart ?? '') || a.examStart.localeCompare(b.examStart));
 
   const { year, month } = parseMonthParam(first(sp.month), today);
   const cal: CalFilter = CAL_FILTERS.includes(first(sp.cal) as CalFilter) ? (first(sp.cal) as CalFilter) : 'all';
@@ -62,7 +66,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const favSet = new Set(favIds);
   // The calendar shows every session that touches the visible weeks, past ones included.
   const gridRange = monthGridRange(year, month);
-  const calSessions = (await listSessionsInRange(db, today, gridRange.from, gridRange.to))
+  const calSessions = (await listSessionsInRangeWithPredictions(db, today, gridRange.from, gridRange.to))
     .filter((s) => cal === 'all' || (cal === 'mine' ? goalCertIds.has(s.cert.id) : favSet.has(s.cert.id)))
     .map(toCalSession);
 
@@ -79,7 +83,15 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     targetDate: g.targetDate,
     daysLeftLabel: dDayOf(g.targetDate, today),
     certName: g.cert.name,
-    sessionLabel: g.session ? `${g.session.year}년 ${g.session.round}회` : null,
+    sessionLabel: g.session
+      ? `${g.session.year}년 ${g.session.round}회`
+      : g.predicted
+        ? `${g.predicted.year}년 ${g.predicted.round}회 (예상)`
+        : null,
+    predicted: g.predicted !== null,
+    dateChangeNotice: g.dateChangeNotice
+      ? { from: formatDate(g.dateChangeNotice.from), to: formatDate(g.dateChangeNotice.to) }
+      : null,
     examId: g.exam ? g.examId : null,
     examName: g.exam?.name ?? null,
     questionCount: g.exam?.questionCount ?? 0,
@@ -124,6 +136,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           signedIn={user !== null}
           goals={goals}
           openSessions={open}
+          soonSessions={soonRegistration}
           closingSessions={closing}
           wrongCount={stats?.wrongCount ?? 0}
           wrongExamId={stats?.wrongByExam[0]?.examId ?? null}

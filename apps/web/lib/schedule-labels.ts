@@ -63,3 +63,13 @@ export function extraRegLabel(windows: { start: string; end: string }[]): string
   const parts = windows.map((w) => `${formatDate(w.start)}~${w.end.slice(5).replaceAll('-', '.')}`);
   return `추가 접수 ${parts.join(', ')}`;
 }
+
+/** The "이 시험 준비하기" link for a session: the prepare panel of its certification, with the session preselected. */
+export function prepareHrefFor(s: { key: string; cert: { slug: string } }): string {
+  return `/certs/${s.cert.slug}?session=${encodeURIComponent(s.key)}#prepare`;
+}
+
+/** Whether a link goes to the Q-Net schedule page (its button reads 큐넷 일정 확인). */
+export function isQnetUrl(url: string | null | undefined): boolean {
+  return !!url && /q-net\.or\.kr/.test(url);
+}

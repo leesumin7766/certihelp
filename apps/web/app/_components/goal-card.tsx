@@ -13,6 +13,10 @@ export interface GoalCardData {
   daysLeftLabel: string;
   certName: string;
   sessionLabel: string | null;
+  /** The goal waits for a predicted round: D-day is labelled 예상 and the card says it will update itself. */
+  predicted: boolean;
+  /** The official date replaced the predicted one: shown once in a banner until dismissed. */
+  dateChangeNotice: { from: string; to: string } | null;
   examId: number | null;
   examName: string | null;
   questionCount: number;
@@ -33,8 +37,28 @@ const STATUS_BADGE: Record<GoalStatus, string> = {
 /** A 목표 시험 on the dashboard: D-day, linked study space shortcuts, status change and delete. */
 export function GoalCard({ goal }: { goal: GoalCardData }) {
   const router = useRouter();
-  const [busy, setBusy] = useState<'status' | 'delete' | null>(null);
+  const [busy, setBusy] = useState<'status' | 'delete' | 'notice' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [noticeHidden, setNoticeHidden] = useState(false);
+
+  async function dismissNotice() {
+    setBusy('notice');
+    setError(null);
+    try {
+      const res = await fetch(`/api/goals/${goal.id}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ dismissNotice: true }),
+      });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? '확인 처리하지 못했습니다.');
+      setNoticeHidden(true);
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '확인 처리하지 못했습니다.');
+    } finally {
+      setBusy(null);
+    }
+  }
 
   async function changeStatus(status: GoalStatus) {
     setBusy('status');
@@ -69,7 +93,29 @@ export function GoalCard({ goal }: { goal: GoalCardData }) {
   }
 
   return (
-    <article className="flex h-full flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] break-keep" data-testid="goal-card">
+    <article
+      className={`flex h-full flex-col gap-3 rounded-2xl border bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] break-keep ${
+        goal.predicted ? 'border-dashed border-slate-400' : 'border-slate-200'
+      }`}
+      data-testid="goal-card"
+      data-predicted={goal.predicted ? 'true' : 'false'}
+    >
+      {goal.dateChangeNotice && !noticeHidden && (
+        <div role="status" data-testid="goal-date-notice" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+          <p>
+            공식 일정이 확정되어 시험일이 <span className="t-num font-semibold">{goal.dateChangeNotice.from}</span> →{' '}
+            <span className="t-num font-semibold">{goal.dateChangeNotice.to}</span>으로 바뀌었습니다.
+          </p>
+          <button
+            type="button"
+            onClick={dismissNotice}
+            disabled={busy !== null}
+            className="h-8 whitespace-nowrap rounded-[10px] bg-white px-3 text-[13px] font-medium text-amber-950 ring-1 ring-inset ring-amber-400 hover:bg-amber-100 disabled:opacity-60"
+          >
+            확인
+          </button>
+        </div>
+      )}
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <h3 className="t-section text-slate-900">{goal.certName}</h3>
@@ -81,10 +127,15 @@ export function GoalCard({ goal }: { goal: GoalCardData }) {
       </div>
       <p className="flex flex-wrap items-baseline gap-x-2 text-sm text-slate-700">
         <span className="t-num text-[28px] leading-8 text-indigo-700 whitespace-nowrap" data-testid="goal-dday">
-          {goal.daysLeftLabel}
+          {goal.predicted ? `예상 ${goal.daysLeftLabel}` : goal.daysLeftLabel}
         </span>
-        <span>목표일 {goal.targetDate.replaceAll('-', '.')}</span>
+        <span>{goal.predicted ? '예상 목표일' : '목표일'} {goal.targetDate.replaceAll('-', '.')}</span>
       </p>
+      {goal.predicted && (
+        <p className="text-sm text-slate-600" data-testid="goal-predicted-note">
+          공식 일정이 나오면 자동으로 맞춰 드려요.
+        </p>
+      )}
       {goal.examId !== null && (
         <p className="text-sm text-slate-600">
           학습 공간 <span className="font-medium text-slate-900">{goal.examName}</span> · 문제 {goal.questionCount}개
