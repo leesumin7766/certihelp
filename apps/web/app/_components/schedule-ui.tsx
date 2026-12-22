@@ -111,12 +111,13 @@ export function SessionCard({
       }`}
       data-predicted={predicted ? 'true' : 'false'}
     >
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
+      {/* Phones: title on its own line, badges below it, so the name is never squeezed by the badges. */}
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0 sm:flex-1">
           <h3 className="t-body font-semibold text-slate-900">{session.cert.name}</h3>
           <p className="t-meta mt-0.5">{sessionLabel(session)}</p>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
           {predicted && <PredictedBadge />}
           <RegBadge status={session.regStatus} />
           {favorite && (
