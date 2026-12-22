@@ -55,7 +55,7 @@ describe('questions repo', () => {
     expect(await listQuestions(db, uid, examId, { subject: 'A' })).toHaveLength(2);
     expect(await listQuestions(db, uid, examId, { limit: 1 })).toHaveLength(1);
     expect(await listQuestions(db, uid, examId, { random: true })).toHaveLength(4);
-    expect(await countBySubject(db, uid, examId)).toEqual([
+    expect((await countBySubject(db, uid, examId)).map(({ subject, count }) => ({ subject, count }))).toEqual([
       { subject: 'A', count: 2 },
       { subject: 'B', count: 1 },
       { subject: 'C', count: 1 },

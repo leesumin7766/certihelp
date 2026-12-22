@@ -91,6 +91,8 @@ function choiceText(q: Question, index: unknown): string | null {
 function questionView(q: Question) {
   return {
     id: q.id,
+    /** 'shared': the certification's published bank (read-only here); 'personal': this study space's own question. */
+    source: q.source,
     subject: q.subject,
     type: q.type,
     difficulty: q.difficulty,
@@ -278,7 +280,7 @@ export function registerCertihelp(server: McpServer, db: Db, getUserId: UserIdRe
     {
       title: '문제 목록',
       description:
-        '시험의 문제를 조회합니다 (정답과 해설 포함). 과목으로 필터링할 수 있고, 과목별 문제 수도 함께 반환합니다. List questions of an exam, optionally filtered by subject.',
+        '시험의 문제를 조회합니다 (정답과 해설 포함). 공용 문제은행(source: shared)과 이 시험의 문제(source: personal)를 함께 보여 줍니다. 과목으로 필터링할 수 있고, 과목별 문제 수도 함께 반환합니다. List questions of an exam (shared bank and personal), optionally filtered by subject.',
       inputSchema: {
         exam_id: examId,
         subject: z.string().optional().describe('과목 이름 (선택)'),

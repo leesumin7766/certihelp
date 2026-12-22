@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { deleteQuestion, updateQuestion } from '@certihelp/core';
+import { deleteQuestion, PermissionError, updateQuestion } from '@certihelp/core';
 import { getDb } from '@/lib/db';
 import { apiError, parseId, readBody } from '@/lib/http';
 import { requireApiUser } from '@/lib/session';
@@ -19,6 +19,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if (!question) return apiError(404, '문제를 찾을 수 없습니다.');
     return NextResponse.json({ question });
   } catch (err) {
+    if (err instanceof PermissionError) return apiError(403, err.message);
     return apiError(400, err instanceof Error ? err.message : '문제를 수정하지 못했습니다.');
   }
 }
@@ -28,8 +29,12 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   const auth = await requireApiUser();
   if (!auth.ok) return auth.response;
   const questionId = parseId((await params).id);
-  if (questionId === null || !(await deleteQuestion(await getDb(), auth.user.id, questionId))) {
-    return apiError(404, '문제를 찾을 수 없습니다.');
+  if (questionId === null) return apiError(404, '문제를 찾을 수 없습니다.');
+  try {
+    if (!(await deleteQuestion(await getDb(), auth.user.id, questionId))) return apiError(404, '문제를 찾을 수 없습니다.');
+  } catch (err) {
+    if (err instanceof PermissionError) return apiError(403, err.message);
+    throw err;
   }
   return NextResponse.json({ deleted: true });
 }

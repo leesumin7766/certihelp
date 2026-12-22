@@ -14,6 +14,8 @@ export interface PreviewQuestion {
   answer: number | string;
   explanation: string;
   difficulty: 'easy' | 'medium' | 'hard';
+  /** 'shared': from the certification's bank. Only the admin edits those, so no edit or delete controls here. */
+  source?: 'personal' | 'shared';
 }
 
 const inputClass =
@@ -36,6 +38,7 @@ function QuestionRow({ question }: { question: PreviewQuestion }) {
   const [mode, setMode] = useState<'view' | 'edit' | 'delete'>('view');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const shared = question.source === 'shared';
 
   async function onDelete() {
     setPending(true);
@@ -65,11 +68,26 @@ function QuestionRow({ question }: { question: PreviewQuestion }) {
   }
 
   return (
-    <li className="space-y-2 px-4 py-2 text-sm" data-question-id={question.id} data-testid="question-item">
+    <li
+      className="space-y-2 px-4 py-2 text-sm"
+      data-question-id={question.id}
+      data-source={shared ? 'shared' : 'personal'}
+      data-testid="question-item"
+    >
       <div className="grid gap-1 sm:grid-cols-[8rem_1fr_5rem_auto]">
-        <span className="text-slate-500">{question.subject}</span>
+        <span className="flex items-start gap-2 text-slate-500">
+          {shared && (
+            <span data-testid="shared-badge" className="shrink-0 rounded bg-indigo-100 px-1.5 py-0.5 text-xs font-semibold text-indigo-800">
+              공용
+            </span>
+          )}
+          <span>{question.subject}</span>
+        </span>
         <span className="text-slate-800">{question.question}</span>
         <span className="text-slate-500 sm:text-right">{question.difficulty}</span>
+        {shared ? (
+          <span className="text-xs text-slate-400 sm:text-right">관리자 관리</span>
+        ) : (
         <span className="flex gap-2 sm:justify-end">
           <button
             type="button"
@@ -88,6 +106,7 @@ function QuestionRow({ question }: { question: PreviewQuestion }) {
             삭제
           </button>
         </span>
+        )}
       </div>
       {mode === 'delete' && (
         <div className="flex flex-wrap items-center gap-2 rounded-md bg-red-50 px-3 py-2 text-red-800" data-testid={`question-delete-confirm-${question.id}`}>
@@ -116,14 +135,17 @@ function QuestionRow({ question }: { question: PreviewQuestion }) {
 }
 
 /** Inline editor for one question. The whole question is sent; the server validates it (Korean messages). */
-function QuestionEditor({
+export function QuestionEditor({
   question,
   onDone,
   onCancel,
+  endpoint,
 }: {
   question: PreviewQuestion;
   onDone: () => void;
   onCancel: () => void;
+  /** PATCH target. Defaults to the owner's question route; the admin bank passes its own route. */
+  endpoint?: string;
 }) {
   const isMc = question.type === 'multiple_choice';
   const [subject, setSubject] = useState(question.subject);
@@ -152,7 +174,7 @@ function QuestionEditor({
       explanation,
       difficulty,
     };
-    const res = await fetch(`/api/questions/${question.id}`, {
+    const res = await fetch(endpoint ?? `/api/questions/${question.id}`, {
       method: 'PATCH',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),

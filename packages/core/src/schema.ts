@@ -194,9 +194,27 @@ export interface Exam {
   createdAt: string;
 }
 
+/** 'personal': the study space's own question. 'shared': from the certification's bank (admin-curated). */
+export const QUESTION_SOURCES = ['personal', 'shared'] as const;
+/** Shared questions only: draft and hidden are never visible to users. Personal questions are always 'published'. */
+export const QUESTION_STATUSES = ['draft', 'published', 'hidden'] as const;
+export const REPORT_REASONS = ['wrong_answer', 'typo', 'unclear', 'other'] as const;
+
+export type QuestionSource = (typeof QUESTION_SOURCES)[number];
+export type QuestionStatus = (typeof QUESTION_STATUSES)[number];
+export type ReportReason = (typeof REPORT_REASONS)[number];
+
 export interface Question {
   id: number;
-  examId: number;
+  /** The study space (personal questions). Null for shared questions. */
+  examId: number | null;
+  /** 'shared' rows carry the certification instead. */
+  source: QuestionSource;
+  /** The certification of a shared question (null for personal questions). */
+  certId: number | null;
+  status: QuestionStatus;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
   subject: string;
   type: QuestionType;
   question: string;
@@ -258,6 +276,25 @@ export interface SubjectStat {
   answeredCount: number;
   /** 0..1 over all recorded answers in this subject, or null when none */
   correctRate: number | null;
+}
+
+/** A shared question as the admin bank shows it: the question plus how many open reports it has. */
+export interface BankQuestion extends Question {
+  openReports: number;
+}
+
+/** A reported question as the admin sees it. */
+export interface QuestionReport {
+  id: number;
+  questionId: number;
+  reason: ReportReason;
+  comment: string | null;
+  createdAt: string;
+  resolvedAt: string | null;
+  resolvedBy: string | null;
+  /** Count of open reports on the same question (including this one). */
+  openReportsOnQuestion: number;
+  question: Pick<Question, 'id' | 'subject' | 'question' | 'status' | 'certId'>;
 }
 
 export interface WrongAnswer {

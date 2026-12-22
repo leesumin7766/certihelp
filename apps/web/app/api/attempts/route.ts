@@ -6,6 +6,7 @@ import {
   getWrongAnswers,
   listQuestions,
   startAttempt,
+  weakestSubject,
 } from '@certihelp/core';
 import { getDb } from '@/lib/db';
 import { toPublic } from '@/lib/attempt-view';
@@ -28,6 +29,8 @@ const StartBody = z.object({
     .max(MAX_COUNT, `문제 수는 ${MAX_COUNT} 이하여야 합니다.`)
     .optional(),
   wrong: z.boolean().optional(),
+  /** 'weak': practise the subject with the lowest correct rate (when none qualifies, all subjects). */
+  focus: z.enum(['weak'], { error: 'focus는 weak만 지정할 수 있습니다.' }).optional(),
 });
 
 function shuffle<T>(items: T[]): T[] {
@@ -47,11 +50,13 @@ export async function POST(req: Request) {
   if (!body.ok) return apiError(400, 'JSON 본문이 올바르지 않습니다.');
   const parsed = validate(StartBody, body.value);
   if (!parsed.ok) return apiError(400, parsed.message);
-  const { examId, mode, subject, wrong } = parsed.data;
+  const { examId, mode, wrong } = parsed.data;
 
   const db = await getDb();
   const exam = await getExam(db, userId, examId);
   if (!exam) return apiError(404, '시험을 찾을 수 없습니다.');
+  const subject =
+    parsed.data.subject ?? (parsed.data.focus === 'weak' ? (await weakestSubject(db, userId, examId)) ?? undefined : undefined);
 
   const limit = parsed.data.count ?? (mode === 'mock' ? MAX_COUNT : 20);
   let chosen: Question[];

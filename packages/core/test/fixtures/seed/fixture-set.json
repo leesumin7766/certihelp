@@ -1,0 +1,12 @@
+{
+  "cert": "info-processing-engineer",
+  "title": "테스트 픽스처 세트",
+  "version": 1,
+  "license": "테스트용 자작 문항",
+  "questions": [
+    { "subject": "데이터베이스", "type": "multiple_choice", "question": "픽스처 1", "choices": ["가", "나", "다"], "answer": 0, "explanation": "해설 1", "difficulty": "easy" },
+    { "subject": "데이터베이스", "type": "multiple_choice", "question": "픽스처 2", "choices": ["가", "나", "다", "라"], "answer": 3, "explanation": "해설 2", "difficulty": "medium" },
+    { "subject": "운영체제", "type": "short_answer", "question": "픽스처 3", "answer": "프로세스", "explanation": "해설 3", "difficulty": "hard" },
+    { "subject": "운영체제", "type": "multiple_choice", "question": "픽스처 잘못됨", "choices": ["가"], "answer": 0, "explanation": "", "difficulty": "easy" }
+  ]
+}

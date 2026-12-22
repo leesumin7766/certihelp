@@ -3,7 +3,7 @@ import type { ZodType } from 'zod';
 
 /** JSON error body: { error: "<Korean message>" }. */
 export function apiError(
-  status: 400 | 401 | 404 | 409 | 429 | 500 | 502 | 504,
+  status: 400 | 401 | 403 | 404 | 409 | 429 | 500 | 502 | 504,
   message: string,
 ): NextResponse {
   return NextResponse.json({ error: message }, { status });

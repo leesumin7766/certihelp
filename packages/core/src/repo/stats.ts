@@ -1,6 +1,7 @@
 import { type Db } from '../db';
 import { addDays, seoulDateOf } from '../date';
 import { all, get } from './util';
+import { availableCond, visibleToUserCond } from './questions';
 
 export interface DayStat {
   /** Seoul date, YYYY-MM-DD */
@@ -77,8 +78,9 @@ export async function getDashboardStats(db: Db, userId: string, today: string): 
     db,
     `SELECT q.subject AS subject, COUNT(*) AS answered, SUM(aa.is_correct) AS correct
        FROM attempt_answers aa
+       JOIN attempts a ON a.id = aa.attempt_id
+       JOIN exams e ON e.id = a.exam_id
        JOIN questions q ON q.id = aa.question_id
-       JOIN exams e ON e.id = q.exam_id
       WHERE e.user_id = ?
       GROUP BY q.subject`,
     userId,
@@ -99,20 +101,30 @@ export async function getDashboardStats(db: Db, userId: string, today: string): 
        JOIN exams e ON e.id = a.exam_id WHERE e.user_id = ?`,
     userId,
   );
+  // Bank size: every question the user can read (their personal questions and the published shared ones of their
+  // certifications), each counted once.
   const totalQuestions = await get<{ n: number }>(
     db,
-    'SELECT COUNT(*) AS n FROM questions q JOIN exams e ON e.id = q.exam_id WHERE e.user_id = ?',
+    `SELECT COUNT(*) AS n FROM questions q WHERE ${visibleToUserCond('q')}`,
+    userId,
     userId,
   );
+  // Most recent answer per question, taken within each study space (a shared question answered in two spaces is
+  // wrong in one and right in the other). Hidden questions are left out, as on the 오답노트 page.
   const wrong = await all<{ exam_id: number; name: string; n: number }>(
     db,
     `SELECT e.id AS exam_id, e.name AS name, COUNT(*) AS n
        FROM attempt_answers aa
+       JOIN attempts a ON a.id = aa.attempt_id
+       JOIN exams e ON e.id = a.exam_id
        JOIN questions q ON q.id = aa.question_id
-       JOIN exams e ON e.id = q.exam_id
       WHERE e.user_id = ?
         AND aa.is_correct = 0
-        AND aa.seq = (SELECT MAX(x.seq) FROM attempt_answers x WHERE x.question_id = aa.question_id)
+        AND ${availableCond('a.exam_id')}
+        AND aa.seq = (
+          SELECT MAX(x.seq) FROM attempt_answers x JOIN attempts b ON b.id = x.attempt_id
+           WHERE x.question_id = aa.question_id AND b.exam_id = a.exam_id
+        )
       GROUP BY e.id, e.name
       ORDER BY n DESC, e.id`,
     userId,

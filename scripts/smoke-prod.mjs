@@ -202,13 +202,13 @@ try {
   });
 
   // 4. Exam created through the home form.
-  await step('시험 등록 (UI)', async () => {
+  await step('학습 공간 만들기 (UI)', async () => {
     await aPage.goto('/study');
-    await aPage.getByLabel('시험 이름').fill(examName);
+    await aPage.getByLabel('학습 공간 이름').fill(examName);
     await aPage.getByLabel('과목 (쉼표로 구분)').fill('DB, OS');
     await aPage.getByLabel('제한시간(분)').fill('60');
     await aPage.getByLabel('합격 점수').fill('60');
-    await aPage.getByRole('button', { name: '시험 등록' }).click();
+    await aPage.getByRole('button', { name: '학습 공간 만들기' }).click();
     state.examId = await examIdFromHome(aPage, examName);
     expect(state.examId).toBeGreaterThan(0);
   });
@@ -285,6 +285,8 @@ try {
   // 10. No API key: the BYOK notice is shown instead of the generator.
   await step('BYOK: 키가 없으면 설정 안내 표시', async () => {
     await aPage.goto(examUrl);
+    // The advanced section (JSON, MCP, BYOK) is collapsed once the study space has questions.
+    await aPage.getByText('문제 직접 추가 (고급)').click();
     await expect(aPage.getByTestId('byok-no-key')).toBeVisible();
     await expect(aPage.getByTestId('byok-panel')).toHaveCount(0);
   });

@@ -45,3 +45,13 @@ export async function examExists(db: Conn, userId: string, examId: number): Prom
 export async function assertExam(db: Conn, userId: string, examId: number): Promise<void> {
   if (!(await examExists(db, userId, examId))) throw new Error(`exam not found: ${examId}`);
 }
+
+/** The caller may not do this (for example, a user editing a shared question). Mapped to 403 by the web API. */
+export class PermissionError extends Error {
+  readonly name = 'PermissionError';
+}
+
+/** The request conflicts with existing state (for example, a second open report). Mapped to 409 by the web API. */
+export class ConflictError extends Error {
+  readonly name = 'ConflictError';
+}

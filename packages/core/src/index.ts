@@ -20,3 +20,7 @@ export * from './repo/calendar';
 export * from './ics';
 export * from './qnet';
 export * from './repo/sync';
+export * from './repo/bank';
+export * from './seed';
+export { PermissionError, ConflictError } from './repo/util';
+export { availableCond, availableArgs, visibleToUserCond, getQuestionRow } from './repo/questions';

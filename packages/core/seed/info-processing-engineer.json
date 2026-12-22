@@ -1,0 +1,608 @@
+{
+  "cert": "info-processing-engineer",
+  "title": "정보처리기사 필기 기본 문제 세트",
+  "version": 1,
+  "license": "CertiHelp 자체 작성 문제 (출제기준 기반, 기출 원문 아님)",
+  "questions": [
+    {
+      "subject": "소프트웨어 설계",
+      "type": "multiple_choice",
+      "question": "소프트웨어 요구사항 중 시스템이 수행해야 할 기능 자체를 기술하는 요구사항은?",
+      "choices": ["성능 요구사항", "기능 요구사항", "보안 요구사항", "품질 요구사항"],
+      "answer": 1,
+      "explanation": "기능 요구사항은 시스템이 입력을 받아 어떤 처리를 하고 어떤 결과를 내야 하는지를 정의한다. 성능, 보안, 품질 요구사항은 기능이 어떤 수준이나 조건으로 동작해야 하는지를 정의하는 비기능 요구사항이며, 그중 성능 요구사항은 가장 헷갈리기 쉬운 오답이다.",
+      "difficulty": "medium",
+      "source_ref": "출제기준: 소프트웨어 설계 > 요구사항 확인 > 기능/비기능 요구사항"
+    },
+    {
+      "subject": "소프트웨어 설계",
+      "type": "multiple_choice",
+      "question": "요구사항 추적성(Requirements Traceability)의 목적으로 가장 적절한 것은?",
+      "choices": ["모든 요구사항을 우선순위 없이 동일한 일정으로 구현하기 위함", "개발자의 코드 작성량을 측정하여 인사 평가에 반영하기 위함", "사용자 화면의 색상과 글꼴을 표준화하기 위함", "요구사항과 설계, 구현, 테스트 산출물 사이의 연관 관계를 관리하여 누락과 변경 영향을 확인하기 위함"],
+      "answer": 3,
+      "explanation": "추적성은 각 요구사항이 어떤 설계, 구현, 테스트 산출물과 연결되는지 관리하여 빠진 요구사항을 찾고 변경의 영향 범위를 파악하게 한다. 우선순위 없이 동일 일정으로 구현하는 방식은 우선순위 관리와 반대되므로 그럴듯해 보이는 오답이다.",
+      "difficulty": "medium",
+      "source_ref": "출제기준: 소프트웨어 설계 > 요구사항 확인 > 요구사항 추적"
+    },
+    {
+      "subject": "소프트웨어 설계",
+      "type": "multiple_choice",
+      "question": "UML 다이어그램 중 객체들이 주고받는 메시지를 시간 순서에 따라 생명선(lifeline) 중심으로 표현하는 다이어그램은?",
+      "choices": ["클래스 다이어그램", "유스케이스 다이어그램", "시퀀스 다이어그램", "배치 다이어그램"],
+      "answer": 2,
+      "explanation": "시퀀스 다이어그램은 객체의 생명선과 시간 순서에 따른 메시지 교환을 표현하여 동적 상호작용을 보여준다. 클래스 다이어그램은 정적 구조를, 배치 다이어그램은 하드웨어와 소프트웨어의 물리적 배치를 표현하므로 구분해야 한다.",
+      "difficulty": "medium",
+      "source_ref": "출제기준: 소프트웨어 설계 > UML > 다이어그램 종류"
+    },
+    {
+      "subject": "소프트웨어 설계",
+      "type": "multiple_choice",
+      "question": "UML 관계 중 전체 객체가 소멸하면 그 부분 객체도 함께 소멸하는 강한 소유 관계를 나타내는 것은?",
+      "choices": ["집약(Aggregation)", "컴포지션(Composition)", "일반화(Generalization)", "의존(Dependency)"],
+      "answer": 1,
+      "explanation": "컴포지션은 전체와 부분의 생명 주기가 묶여 있어 전체가 사라지면 부분도 함께 사라지는 관계이다. 집약도 전체-부분 관계이지만 부분이 전체와 독립적으로 존재할 수 있으므로 가장 헷갈리는 오답이다.",
+      "difficulty": "medium",
+      "source_ref": "출제기준: 소프트웨어 설계 > UML > 다이어그램 관계"
+    },
+    {
+      "subject": "소프트웨어 설계",
+      "type": "multiple_choice",
+      "question": "폭포수(Waterfall) 모델의 특징으로 가장 적절한 것은?",
+      "choices": ["짧은 주기의 반복(iteration)을 통해 기능을 점진적으로 개발한다", "요구사항을 고정하지 않고 위험 분석을 반복하며 나선형으로 개발한다", "개발과 테스트를 항상 동시에 진행하며 프로토타입을 계속 수정한다", "각 단계를 순차적으로 진행하며 이전 단계가 끝나야 다음 단계로 넘어간다"],
+      "answer": 3,
+      "explanation": "폭포수 모델은 요구 분석, 설계, 구현, 테스트 등의 단계를 순서대로 진행하고 앞 단계 산출물이 확정된 뒤 다음 단계로 넘어가는 순차적 모델이다. 반복 개발은 애자일과 점진적 모델의 특징이므로 가장 헷갈리기 쉬운 오답이다.",
+      "difficulty": "easy",
+      "source_ref": "출제기준: 소프트웨어 설계 > 소프트웨어 개발 방법론 > 폭포수 모델"
+    },
+    {
+      "subject": "소프트웨어 설계",
+      "type": "multiple_choice",
+      "question": "스크럼(Scrum)에서 제품 백로그의 우선순위를 정하고 제품의 요구사항과 가치에 대한 최종 책임을 지는 역할은?",
+      "choices": ["스크럼 마스터", "제품 책임자(Product Owner)", "개발팀", "이해관계자(Stakeholder)"],
+      "answer": 1,
+      "explanation": "제품 책임자는 제품 백로그를 관리하고 무엇을 먼저 개발할지 결정한다. 스크럼 마스터는 스크럼 절차가 잘 지켜지도록 돕는 역할이며 제품 우선순위를 정하지 않으므로 가장 헷갈리는 오답이다.",
+      "difficulty": "medium",
+      "source_ref": "출제기준: 소프트웨어 설계 > 소프트웨어 개발 방법론 > 애자일(스크럼)"
+    },
+    {
+      "subject": "소프트웨어 설계",
+      "type": "multiple_choice",
+      "question": "eXtreme Programming(XP)의 실천 방법 중 두 명의 개발자가 한 대의 컴퓨터에서 역할을 나누어 함께 코드를 작성하는 방식은?",
+      "choices": ["스프린트 리뷰", "데일리 스크럼", "요구사항 명세 리뷰 회의", "페어 프로그래밍(Pair Programming)"],
+      "answer": 3,
+      "explanation": "페어 프로그래밍은 한 명이 코드를 작성하는 동안 다른 한 명이 검토하며 함께 작성하는 XP의 대표 실천이다. 스프린트 리뷰와 데일리 스크럼은 스크럼의 행사이고, 요구사항 명세 리뷰 회의는 공식 검토 활동이라 두 명이 함께 코딩하는 방식이 아니다.",
+      "difficulty": "easy",
+      "source_ref": "출제기준: 소프트웨어 설계 > 소프트웨어 개발 방법론 > 애자일(XP)"
+    },
+    {
+      "subject": "소프트웨어 설계",
+      "type": "multiple_choice",
+      "question": "Nielsen의 사용성 휴리스틱 중, 시스템이 현재 무엇을 하고 있는지와 처리 진행 상태를 적절한 시간 안에 사용자에게 알려야 한다는 원칙은?",
+      "choices": ["오류 예방", "미적 디자인과 최소주의", "사용자 통제와 자유", "시스템 상태의 가시성"],
+      "answer": 3,
+      "explanation": "시스템 상태의 가시성은 로딩 표시나 진행률 등으로 현재 상태를 사용자에게 알려야 한다는 원칙이다. 오류 예방은 실수가 일어나지 않도록 설계하는 원칙이라 상태 표시와 목적이 다르므로 가장 헷갈리는 오답이다.",
+      "difficulty": "medium",
+      "source_ref": "출제기준: 소프트웨어 설계 > 화면 설계 > UI 설계 원칙"
+    },
+    {
+      "subject": "소프트웨어 설계",
+      "type": "multiple_choice",
+      "question": "MVC 패턴에서 사용자의 입력을 받아 Model의 상태를 갱신하고, 결과를 보여줄 View를 선택하는 역할을 맡는 구성 요소는?",
+      "choices": ["Model", "View", "Repository", "Controller"],
+      "answer": 3,
+      "explanation": "Controller는 사용자 입력을 해석하여 Model을 변경하고 적절한 View를 선택한다. Repository는 데이터 접근을 담당하는 별도 개념이며 MVC의 구성 요소가 아니므로 가장 혼동되기 쉬운 오답이다.",
+      "difficulty": "easy",
+      "source_ref": "출제기준: 소프트웨어 설계 > 애플리케이션 설계 > 아키텍처 패턴(MVC)"
+    },
+    {
+      "subject": "소프트웨어 설계",
+      "type": "multiple_choice",
+      "question": "모듈 간 결합도 중 한 모듈이 다른 모듈에 필요한 데이터 값만 매개변수로 전달하여 결합도가 가장 낮은 형태는?",
+      "choices": ["제어 결합(Control Coupling)", "공통 결합(Common Coupling)", "자료 결합(Data Coupling)", "내용 결합(Content Coupling)"],
+      "answer": 2,
+      "explanation": "자료 결합은 필요한 값만 인자로 주고받으므로 모듈 간 의존이 가장 약하다. 제어 결합은 상대 모듈의 동작을 플래그 등으로 제어하고, 공통 결합과 내용 결합은 전역 데이터나 내부 구현을 직접 공유하므로 결합도가 더 높다.",
+      "difficulty": "hard",
+      "source_ref": "출제기준: 소프트웨어 설계 > 애플리케이션 설계 > 응집도와 결합도"
+    },
+    {
+      "subject": "소프트웨어 설계",
+      "type": "multiple_choice",
+      "question": "객체를 생성할 때 어떤 구체 클래스의 인스턴스를 만들지 결정하는 일을 서브클래스에 위임하는 GoF 디자인 패턴은?",
+      "choices": ["어댑터(Adapter)", "옵서버(Observer)", "프록시(Proxy)", "팩토리 메서드(Factory Method)"],
+      "answer": 3,
+      "explanation": "팩토리 메서드 패턴은 객체 생성 인터페이스는 상위 클래스에 두고 실제로 생성할 클래스는 서브클래스가 정하게 한다. 어댑터는 호환되지 않는 인터페이스를 연결하는 구조 패턴이므로, 생성 패턴인 팩토리 메서드와 구별해야 한다.",
+      "difficulty": "hard",
+      "source_ref": "출제기준: 소프트웨어 설계 > 애플리케이션 설계 > 디자인 패턴(GoF 분류)"
+    },
+    {
+      "subject": "소프트웨어 설계",
+      "type": "multiple_choice",
+      "question": "응용 프로그램이 DBMS 제품의 종류와 관계없이 데이터베이스에 접속할 수 있도록 표준 인터페이스(API)를 제공하는 미들웨어 유형은?",
+      "choices": ["메시지 지향 미들웨어(MOM)", "원격 프로시저 호출(RPC) 미들웨어", "DB 접속 미들웨어(JDBC, ODBC 등)", "트랜잭션 처리 모니터(TP Monitor)"],
+      "answer": 2,
+      "explanation": "JDBC와 ODBC는 응용 프로그램과 DBMS 사이에서 표준 인터페이스를 제공하여 DBMS 종류에 상관없이 접근하게 한다. MOM은 메시지 큐 기반 비동기 통신을, RPC는 원격 함수 호출을 지원하는 미들웨어이므로 혼동하기 쉽다.",
+      "difficulty": "medium",
+      "source_ref": "출제기준: 소프트웨어 설계 > 인터페이스 설계 > 미들웨어 종류"
+    },
+    {
+      "subject": "소프트웨어 개발",
+      "type": "multiple_choice",
+      "question": "후입선출(LIFO, Last In First Out) 방식으로 원소를 넣고 꺼내는 자료구조는?",
+      "choices": ["큐(Queue)", "힙(Heap)", "그래프(Graph)", "스택(Stack)"],
+      "answer": 3,
+      "explanation": "스택은 가장 나중에 넣은 원소가 가장 먼저 나오는 LIFO 구조로, push와 pop 연산으로 동작한다. 큐는 먼저 들어간 원소가 먼저 나오는 FIFO 구조이므로 가장 헷갈리는 오답이다.",
+      "difficulty": "medium",
+      "source_ref": "출제기준: 소프트웨어 개발 > 자료구조 > 선형 구조(스택, 큐)"
+    },
+    {
+      "subject": "소프트웨어 개발",
+      "type": "multiple_choice",
+      "question": "루트 노드가 A이고 A의 왼쪽 자식은 B, 오른쪽 자식은 C이다. B의 왼쪽 자식은 D, 오른쪽 자식은 E이다. 이 이진 트리를 후위 순회(왼쪽 → 오른쪽 → 루트)했을 때의 방문 순서는?",
+      "choices": ["A B D E C", "D B E A C", "D E B C A", "D B E C A"],
+      "answer": 2,
+      "explanation": "후위 순회는 왼쪽 서브트리, 오른쪽 서브트리, 루트 순으로 방문하므로 D, E, B, C, A가 된다. 'A B D E C'는 전위 순회, 'D B E A C'는 중위 순회 결과라서 순회 방식을 혼동한 오답이다.",
+      "difficulty": "hard",
+      "source_ref": "출제기준: 소프트웨어 개발 > 자료구조 > 트리(이진 트리 순회)"
+    },
+    {
+      "subject": "소프트웨어 개발",
+      "type": "multiple_choice",
+      "question": "시작 정점에서 가까운 정점부터 차례로 방문하며, 방문 대기 중인 정점을 큐(Queue)에 저장하여 탐색하는 그래프 탐색 기법은?",
+      "choices": ["DFS(깊이 우선 탐색)", "BFS(너비 우선 탐색)", "위상 정렬(Topological Sort)", "이진 탐색(Binary Search)"],
+      "answer": 1,
+      "explanation": "BFS는 시작 정점에 인접한 정점을 모두 먼저 방문한 뒤 다음 단계의 정점을 방문하며, 이때 큐를 사용한다. DFS는 깊이 방향으로 먼저 내려가며 보통 스택이나 재귀를 사용하므로 가장 혼동되는 오답이다.",
+      "difficulty": "easy",
+      "source_ref": "출제기준: 소프트웨어 개발 > 자료구조 > 그래프 탐색"
+    },
+    {
+      "subject": "소프트웨어 개발",
+      "type": "multiple_choice",
+      "question": "정렬 알고리즘 중 입력 상태와 관계없이 최악의 경우에도 시간 복잡도가 O(n log n)임이 보장되는 알고리즘은?",
+      "choices": ["버블 정렬", "퀵 정렬", "병합 정렬", "삽입 정렬"],
+      "answer": 2,
+      "explanation": "병합 정렬은 배열을 절반씩 나눈 뒤 정렬된 부분을 병합하므로 최악과 평균 모두 O(n log n)이다. 퀵 정렬은 평균 O(n log n)이지만 최악의 경우 O(n²)이므로 가장 헷갈리는 오답이다.",
+      "difficulty": "hard",
+      "source_ref": "출제기준: 소프트웨어 개발 > 알고리즘 > 정렬 알고리즘 복잡도"
+    },
+    {
+      "subject": "소프트웨어 개발",
+      "type": "multiple_choice",
+      "question": "정렬된 n개의 원소에서 이진 탐색(Binary Search)을 수행할 때, 최악의 경우 시간 복잡도는?",
+      "choices": ["O(1)", "O(log n)", "O(n)", "O(n²)"],
+      "answer": 1,
+      "explanation": "이진 탐색은 매 단계마다 탐색 범위를 절반으로 줄이므로 최대 약 log₂n번 비교한다. 순차 탐색의 최악 복잡도인 O(n)이 가장 헷갈리는 오답이다.",
+      "difficulty": "easy",
+      "source_ref": "출제기준: 소프트웨어 개발 > 알고리즘 > 검색 알고리즘 복잡도"
+    },
+    {
+      "subject": "소프트웨어 개발",
+      "type": "multiple_choice",
+      "question": "입력 도메인을 동일한 결과가 기대되는 여러 집합(예: 유효 값 집합, 무효 값 집합)으로 나누고, 각 집합에서 대표값을 골라 테스트하는 블랙박스 테스트 기법은?",
+      "choices": ["문장 커버리지 기법", "기초 경로 테스트", "조건 커버리지 기법", "동등 분할 기법"],
+      "answer": 3,
+      "explanation": "동등 분할 기법은 입력을 동등 클래스로 나누어 클래스당 대표값만 테스트하므로 테스트 수를 줄이면서 효과를 유지한다. 문장 커버리지, 기초 경로 테스트, 조건 커버리지는 소스 코드의 내부 구조를 보는 화이트박스 기법이라서 구분해야 한다.",
+      "difficulty": "medium",
+      "source_ref": "출제기준: 소프트웨어 개발 > 테스트 > 블랙박스 테스트 기법"
+    },
+    {
+      "subject": "소프트웨어 개발",
+      "type": "multiple_choice",
+      "question": "화이트박스 테스트의 문장(Statement) 커버리지 기준이 목표로 하는 것은?",
+      "choices": ["조건식의 참과 거짓 결과를 각각 한 번 이상 실행하는 것", "가능한 모든 실행 경로를 빠짐없이 실행하는 것", "입력 도메인을 동등 클래스로 나누어 대표값을 실행하는 것", "프로그램의 모든 문장을 최소 한 번 이상 실행하는 것"],
+      "answer": 3,
+      "explanation": "문장 커버리지는 소스 코드의 모든 문장이 최소 한 번 실행되도록 테스트하는 기준이다. 조건식의 참과 거짓을 모두 실행하는 것은 조건(분기) 커버리지 기준이므로 가장 헷갈리는 오답이다.",
+      "difficulty": "medium",
+      "source_ref": "출제기준: 소프트웨어 개발 > 테스트 > 화이트박스 테스트 기법"
+    },
+    {
+      "subject": "소프트웨어 개발",
+      "type": "multiple_choice",
+      "question": "V 모델에서 단위 테스트(Unit Test)와 짝을 이루는 개발 단계는?",
+      "choices": ["요구사항 분석", "시스템 설계", "구현(코딩)", "유지보수"],
+      "answer": 2,
+      "explanation": "V 모델은 개발 단계와 테스트 단계가 대응되며, 모듈을 구현한 직후 개별 모듈을 검증하는 단위 테스트는 구현 단계와 짝을 이룬다. 요구사항 분석 단계는 인수 테스트와 짝을 이루므로 가장 헷갈리는 오답이다.",
+      "difficulty": "medium",
+      "source_ref": "출제기준: 소프트웨어 개발 > 테스트 > 테스트 단계(V 모델)"
+    },
+    {
+      "subject": "소프트웨어 개발",
+      "type": "multiple_choice",
+      "question": "형상 관리에서 승인된 형상 항목들을 특정 시점에 확정하여 이후의 변경을 통제 대상으로 삼는 기준점을 무엇이라 하는가?",
+      "choices": ["체크아웃(Check-out)", "패치 배포", "단위 테스트 실행", "베이스라인(Baseline) 설정"],
+      "answer": 3,
+      "explanation": "베이스라인은 승인된 형상 항목을 특정 시점에 확정한 기준선으로, 이후 변경은 형상 통제 절차를 거쳐야 한다. 체크아웃은 저장소의 파일을 작업용으로 가져오는 행위일 뿐 기준선을 확정하지 않으므로 가장 헷갈리는 오답이다.",
+      "difficulty": "medium",
+      "source_ref": "출제기준: 소프트웨어 개발 > 형상 관리 > 형상 식별 및 통제"
+    },
+    {
+      "subject": "소프트웨어 개발",
+      "type": "multiple_choice",
+      "question": "시맨틱 버전 관리(Semantic Versioning, MAJOR.MINOR.PATCH)에서 기존 버전과 호환되지 않는 API 변경이 발생했을 때 올리는 버전 번호 자리는?",
+      "choices": ["MINOR (부 버전)", "PATCH (수정 버전)", "MAJOR (주 버전)", "빌드 번호"],
+      "answer": 2,
+      "explanation": "호환되지 않는 변경은 MAJOR 버전을 올리고, MINOR는 하위 호환을 유지하는 기능 추가, PATCH는 하위 호환을 유지하는 버그 수정에 사용한다. 기능 추가와 호환성 파괴를 혼동하기 쉬워 MINOR가 가장 헷갈리는 오답이다.",
+      "difficulty": "medium",
+      "source_ref": "출제기준: 소프트웨어 개발 > 소프트웨어 패키징/버전 관리"
+    },
+    {
+      "subject": "소프트웨어 개발",
+      "type": "multiple_choice",
+      "question": "외부에서 관찰되는 기능은 바꾸지 않고, 코드의 내부 구조를 개선하여 가독성과 유지보수성을 높이는 작업은?",
+      "choices": ["리엔지니어링(Reengineering)", "포팅(Porting)", "마이그레이션(Migration)", "리팩토링(Refactoring)"],
+      "answer": 3,
+      "explanation": "리팩토링은 외부 동작을 유지하면서 내부 구조를 개선하는 작업이다. 리엔지니어링은 시스템을 분석하여 재설계하고 구현을 크게 바꾸는 작업이므로 가장 혼동되는 오답이다.",
+      "difficulty": "easy",
+      "source_ref": "출제기준: 소프트웨어 개발 > 코드 품질 > 리팩토링"
+    },
+    {
+      "subject": "소프트웨어 개발",
+      "type": "multiple_choice",
+      "question": "EAI(Enterprise Application Integration) 연계 방식 중, 모든 시스템 간 연계 데이터를 중앙의 허브(Hub) 시스템을 거쳐 전달하는 방식은?",
+      "choices": ["직접 연결(Point-to-Point)", "허브 앤 스포크(Hub & Spoke)", "메시지 버스(Message Bus)", "순차 파일 전송(Batch File)"],
+      "answer": 1,
+      "explanation": "허브 앤 스포크 방식은 중앙 허브가 연계를 집중 처리하므로 관리가 쉽다. 메시지 버스는 공용 버스에 메시지를 올려 연계하는 방식으로 중앙 허브 없이 공통 버스를 쓰므로 가장 헷갈리는 오답이다.",
+      "difficulty": "medium",
+      "source_ref": "출제기준: 소프트웨어 개발 > 인터페이스 구현 > EAI"
+    },
+    {
+      "subject": "데이터베이스 구축",
+      "type": "multiple_choice",
+      "question": "후보키 중에서 튜플을 유일하게 식별하기 위해 선정된 키로, NULL 값을 가질 수 없는 것은?",
+      "choices": ["기본키(Primary Key)", "외래키(Foreign Key)", "슈퍼키(Super Key)", "대체키(Alternate Key)"],
+      "answer": 0,
+      "explanation": "기본키는 후보키 중 하나로 선정된 키이며 중복과 NULL을 허용하지 않는다. 대체키는 후보키 중 기본키로 선정되지 않은 키이므로 가장 헷갈리는 오답이다.",
+      "difficulty": "medium",
+      "source_ref": "출제기준: 데이터베이스 구축 > 논리 데이터베이스 설계 > 키(후보키/기본키/외래키)"
+    },
+    {
+      "subject": "데이터베이스 구축",
+      "type": "multiple_choice",
+      "question": "외래키(Foreign Key) 제약에서 참조되는 부모 테이블의 행을 삭제할 때, 이를 참조하는 자식 테이블의 행도 함께 삭제되도록 지정하는 옵션은?",
+      "choices": ["ON DELETE SET NULL", "ON DELETE CASCADE", "ON DELETE RESTRICT", "ON UPDATE CASCADE"],
+      "answer": 1,
+      "explanation": "ON DELETE CASCADE는 부모 행이 삭제될 때 참조하는 자식 행을 연쇄적으로 삭제한다. ON DELETE SET NULL은 자식의 외래키를 NULL로 바꾸는 것이므로 가장 헷갈리는 오답이다.",
+      "difficulty": "medium",
+      "source_ref": "출제기준: 데이터베이스 구축 > 무결성 제약 > 참조 무결성"
+    },
+    {
+      "subject": "데이터베이스 구축",
+      "type": "multiple_choice",
+      "question": "두 개체 집합 사이의 카디널리티(대응 수)에서, 한쪽의 한 인스턴스가 다른 쪽의 여러 인스턴스와 관계를 맺고 반대 방향도 마찬가지인 관계 유형은?",
+      "choices": ["1:1 관계", "1:N 관계", "재귀 관계", "M:N 관계"],
+      "answer": 3,
+      "explanation": "양쪽 방향 모두 여러 인스턴스와 대응될 수 있는 관계를 다대다(M:N) 관계라 한다. 1:N 관계는 한쪽 방향만 여러 개와 대응되므로 가장 헷갈리는 오답이다.",
+      "difficulty": "easy",
+      "source_ref": "출제기준: 데이터베이스 구축 > 데이터 모델 > 개체-관계 모델의 카디널리티"
+    },
+    {
+      "subject": "데이터베이스 구축",
+      "type": "multiple_choice",
+      "question": "기본키가 아닌 속성 B가 다른 기본키가 아닌 속성 C를 결정하고, 그 결과 기본키 A가 B를 통해 C를 결정하게 되는 종속을 무엇이라 하는가?",
+      "choices": ["이행적 함수 종속", "부분 함수 종속", "다치 종속", "조인 종속"],
+      "answer": 0,
+      "explanation": "이행적 함수 종속은 A→B, B→C일 때 A가 B를 거쳐 C를 간접적으로 결정하는 종속으로, 3NF에서는 이를 제거한다. 부분 함수 종속은 복합 기본키의 일부 속성에 종속되는 것으로 2NF와 관련되므로 가장 헷갈리는 오답이다.",
+      "difficulty": "medium",
+      "source_ref": "출제기준: 데이터베이스 구축 > 논리 데이터베이스 설계 > 정규화"
+    },
+    {
+      "subject": "데이터베이스 구축",
+      "type": "multiple_choice",
+      "question": "BCNF(보이스-코드 정규형)를 만족하기 위한 조건으로 옳은 것은?",
+      "choices": ["모든 속성 값이 원자값이어야 한다", "부분 함수 종속이 존재하지 않아야 한다", "다치 종속이 모두 제거되어야 한다", "모든 함수 종속에서 결정자(Determinant)가 슈퍼키여야 한다"],
+      "answer": 3,
+      "explanation": "BCNF는 모든 함수 종속 X→Y에서 결정자 X가 슈퍼키인 정규형이다. 부분 함수 종속 제거는 2NF의 조건이고, 3NF는 기본키가 아닌 속성 사이의 이행 종속을 제거하는 조건이므로 혼동하기 쉽다.",
+      "difficulty": "hard",
+      "source_ref": "출제기준: 데이터베이스 구축 > 논리 데이터베이스 설계 > 정규화(BCNF)"
+    },
+    {
+      "subject": "데이터베이스 구축",
+      "type": "multiple_choice",
+      "question": "SQL에서 GROUP BY로 묶은 그룹 결과에 대해 집계 함수를 사용한 조건을 적용하여 조건에 맞는 그룹만 남길 때 사용하는 절은?",
+      "choices": ["WHERE", "HAVING", "ORDER BY", "DISTINCT"],
+      "answer": 1,
+      "explanation": "HAVING 절은 그룹화된 결과에 조건을 적용하며, COUNT나 SUM 같은 집계 결과를 조건으로 쓸 수 있다. WHERE 절은 그룹으로 묶기 전의 개별 행을 거르는 절이므로 가장 헷갈리는 오답이다.",
+      "difficulty": "medium",
+      "source_ref": "출제기준: 데이터베이스 구축 > SQL > GROUP BY 및 집계"
+    },
+    {
+      "subject": "데이터베이스 구축",
+      "type": "multiple_choice",
+      "question": "SQL 명령어 중 사용자에게 테이블 등 데이터베이스 객체에 대한 접근 권한을 부여하는 DCL(Data Control Language) 명령어는?",
+      "choices": ["CREATE", "SELECT", "GRANT", "UPDATE"],
+      "answer": 2,
+      "explanation": "GRANT는 사용자에게 권한을 부여하고 REVOKE는 회수하며, 이들이 DCL에 속한다. CREATE는 DDL, SELECT와 UPDATE는 DML에 속하므로 구분해야 한다.",
+      "difficulty": "medium",
+      "source_ref": "출제기준: 데이터베이스 구축 > SQL > DDL/DML/DCL"
+    },
+    {
+      "subject": "데이터베이스 구축",
+      "type": "multiple_choice",
+      "question": "트랜잭션의 ACID 특성 중, 트랜잭션에 포함된 연산들이 모두 반영되거나 전혀 반영되지 않아야 한다는 특성은?",
+      "choices": ["원자성(Atomicity)", "일관성(Consistency)", "격리성(Isolation)", "지속성(Durability)"],
+      "answer": 0,
+      "explanation": "원자성은 트랜잭션이 전부 수행되거나 전부 취소되어야 한다는 특성이다. 일관성은 트랜잭션 전후에 무결성 제약이 유지되는 특성이므로 가장 헷갈리는 오답이다.",
+      "difficulty": "easy",
+      "source_ref": "출제기준: 데이터베이스 구축 > 트랜잭션 > ACID"
+    },
+    {
+      "subject": "데이터베이스 구축",
+      "type": "multiple_choice",
+      "question": "2단계 로킹(2PL, Two-Phase Locking) 프로토콜에 대한 설명으로 옳은 것은?",
+      "choices": ["로크 획득 단계와 로크 반납 단계로 나뉘며, 한 번 로크를 반납한 뒤에는 새 로크를 얻지 않는다", "로크를 반납한 뒤에도 다시 로크를 얻는 것을 허용하여 교착상태를 줄인다", "읽기 로크만 2단계로 나뉘고 쓰기 로크는 획득과 반납을 자유롭게 해도 된다", "로크 획득과 반납을 임의의 순서로 섞어 사용해도 충돌 직렬 가능성이 보장된다"],
+      "answer": 0,
+      "explanation": "2PL은 확장 단계에서 로크를 얻기만 하고 축소 단계에서 반납만 하도록 제한하여 충돌 직렬 가능성을 보장한다. 반납 후 재획득을 허용하면 2PL 규칙을 위반하므로 가장 헷갈리는 오답이다.",
+      "difficulty": "hard",
+      "source_ref": "출제기준: 데이터베이스 구축 > 트랜잭션 > 병행 제어(로킹)"
+    },
+    {
+      "subject": "데이터베이스 구축",
+      "type": "multiple_choice",
+      "question": "인덱스 구조 중 리프 노드가 정렬된 순서로 연결된 균형 트리 형태이며 범위 검색(range search)에 적합한 것은?",
+      "choices": ["해시(Hash) 인덱스", "비트맵 인덱스", "역 인덱스(Inverted Index)", "B+ 트리 인덱스"],
+      "answer": 3,
+      "explanation": "B+ 트리는 리프 노드가 정렬된 순서로 연결되어 있어 범위 검색과 정렬에 효율적이다. 해시 인덱스는 값의 순서를 유지하지 않아 등가 검색에는 빠르지만 범위 검색에는 적합하지 않으므로 가장 헷갈리는 오답이다.",
+      "difficulty": "easy",
+      "source_ref": "출제기준: 데이터베이스 구축 > 물리 데이터베이스 설계 > 인덱스"
+    },
+    {
+      "subject": "데이터베이스 구축",
+      "type": "multiple_choice",
+      "question": "로그 기반 회복 기법에서, 장애 후 커밋되지 않은 트랜잭션이 갱신한 내용을 이전 값으로 되돌리는 연산은?",
+      "choices": ["REDO", "UNDO", "COMMIT", "CHECKPOINT"],
+      "answer": 1,
+      "explanation": "UNDO는 커밋되지 않은 트랜잭션의 변경을 취소하여 이전 값으로 되돌리는 연산이다. REDO는 커밋된 트랜잭션의 변경 중 반영되지 않은 부분을 다시 적용하는 연산이므로 가장 헷갈리는 오답이다.",
+      "difficulty": "hard",
+      "source_ref": "출제기준: 데이터베이스 구축 > 트랜잭션 > 회복 기법"
+    },
+    {
+      "subject": "데이터베이스 구축",
+      "type": "multiple_choice",
+      "question": "관계 대수 연산 중 릴레이션에서 주어진 조건을 만족하는 튜플(행)만 골라내는 연산은?",
+      "choices": ["셀렉션(Selection, σ)", "프로젝션(Projection, π)", "조인(Join, ⋈)", "디비전(Division, ÷)"],
+      "answer": 0,
+      "explanation": "셀렉션은 조건식을 만족하는 행을 선택하고, 프로젝션은 지정한 속성(열)만 추출한다. 두 연산은 행과 열 중 무엇을 거르는지가 다르므로 혼동하기 쉽다.",
+      "difficulty": "easy",
+      "source_ref": "출제기준: 데이터베이스 구축 > 관계대수 > 기본 연산"
+    },
+    {
+      "subject": "프로그래밍 언어 활용",
+      "type": "multiple_choice",
+      "question": "실행(Running) 중인 프로세스가 입출력 작업을 요청하여 작업이 끝날 때까지 CPU를 쓸 수 없게 되면 이동하는 상태는?",
+      "choices": ["준비(Ready)", "대기(Waiting)", "생성(New)", "종료(Terminated)"],
+      "answer": 1,
+      "explanation": "입출력 완료 같은 사건을 기다리는 프로세스는 대기(Waiting, Blocked) 상태로 이동한다. 준비 상태는 CPU 할당만 기다리는 상태이므로 입출력 요청을 한 프로세스가 가는 곳과 가장 헷갈리는 오답이다.",
+      "difficulty": "medium",
+      "source_ref": "출제기준: 프로그래밍 언어 활용 > 운영체제 > 프로세스 상태"
+    },
+    {
+      "subject": "프로그래밍 언어 활용",
+      "type": "multiple_choice",
+      "question": "라운드 로빈(Round Robin) 스케줄링의 동작에 대한 설명으로 옳은 것은?",
+      "choices": ["각 프로세스에 정해진 시간 할당량(Time Quantum)만큼 CPU를 차례로 할당한다", "도착한 순서대로 CPU를 끝까지 사용하게 한다", "실행 시간이 가장 짧은 프로세스를 먼저 실행한다", "우선순위가 가장 높은 프로세스가 끝날 때까지 다른 프로세스를 선점하지 않는다"],
+      "answer": 0,
+      "explanation": "라운드 로빈은 준비 큐의 프로세스에 시간 할당량을 주고 할당량이 끝나면 다음 프로세스로 넘기는 선점형 방식이다. 도착 순서대로 끝까지 실행하는 방식은 FCFS이므로 가장 헷갈리는 오답이다.",
+      "difficulty": "medium",
+      "source_ref": "출제기준: 프로그래밍 언어 활용 > 운영체제 > 프로세서 스케줄링"
+    },
+    {
+      "subject": "프로그래밍 언어 활용",
+      "type": "multiple_choice",
+      "question": "교착 상태(Deadlock) 발생의 필요 조건 중, 프로세스가 이미 자원을 점유한 상태에서 다른 프로세스가 점유한 자원을 추가로 요청하며 기다리는 조건은?",
+      "choices": ["상호 배제(Mutual Exclusion)", "점유와 대기(Hold and Wait)", "비선점(No Preemption)", "순환 대기(Circular Wait)"],
+      "answer": 1,
+      "explanation": "점유와 대기는 자원을 가진 채 다른 자원을 요청하며 기다리는 조건이다. 순환 대기는 프로세스들이 고리 형태로 서로의 자원을 기다리는 조건이므로 가장 혼동되기 쉽다.",
+      "difficulty": "medium",
+      "source_ref": "출제기준: 프로그래밍 언어 활용 > 운영체제 > 교착 상태"
+    },
+    {
+      "subject": "프로그래밍 언어 활용",
+      "type": "multiple_choice",
+      "question": "페이지 교체 알고리즘 중 가장 오랫동안 참조되지 않은 페이지를 교체 대상으로 선택하는 알고리즘은?",
+      "choices": ["FIFO", "LFU(Least Frequently Used)", "Random", "LRU(Least Recently Used)"],
+      "answer": 3,
+      "explanation": "LRU는 가장 최근에 참조된 시점이 가장 오래된 페이지를 교체하여 지역성을 반영한다. LFU는 참조 횟수가 가장 적은 페이지를 교체하므로 최근성과 빈도를 혼동하기 쉽다.",
+      "difficulty": "medium",
+      "source_ref": "출제기준: 프로그래밍 언어 활용 > 운영체제 > 페이지 교체"
+    },
+    {
+      "subject": "프로그래밍 언어 활용",
+      "type": "multiple_choice",
+      "question": "OSI 7계층 중 종단 간(end-to-end) 신뢰성 있는 데이터 전달과 흐름 제어, 오류 제어를 담당하는 계층은?",
+      "choices": ["데이터 링크 계층", "네트워크 계층", "전송 계층", "표현 계층"],
+      "answer": 2,
+      "explanation": "전송 계층은 송신 호스트와 수신 호스트 사이의 종단 간 데이터 전달을 책임지며, TCP와 UDP가 이 계층에 속한다. 네트워크 계층은 경로 선택(라우팅)을, 표현 계층은 데이터 형식과 암호화 등을 담당하므로 혼동되기 쉽다.",
+      "difficulty": "easy",
+      "source_ref": "출제기준: 프로그래밍 언어 활용 > 네트워크 > OSI 7계층"
+    },
+    {
+      "subject": "프로그래밍 언어 활용",
+      "type": "multiple_choice",
+      "question": "TCP와 UDP에 대한 설명으로 옳은 것은?",
+      "choices": ["TCP는 연결형이며 순서와 신뢰성을 보장하고, UDP는 비연결형이며 신뢰성을 보장하지 않는다", "UDP는 연결을 먼저 설정한 뒤 전송하여 데이터 순서를 보장한다", "TCP는 비연결형이라 헤더가 가장 작다", "UDP는 손실된 패킷을 자동으로 재전송하여 신뢰성을 보장한다"],
+      "answer": 0,
+      "explanation": "TCP는 연결을 설정한 뒤 순서 보장과 재전송으로 신뢰성을 제공하고, UDP는 연결 설정 없이 전송하며 신뢰성을 보장하지 않는다. UDP는 연결 설정 없이 전송하므로 '연결 후 순서 보장'이라는 보기가 가장 흔한 오답이다.",
+      "difficulty": "easy",
+      "source_ref": "출제기준: 프로그래밍 언어 활용 > 네트워크 > TCP/UDP"
+    },
+    {
+      "subject": "프로그래밍 언어 활용",
+      "type": "multiple_choice",
+      "question": "IPv4 네트워크 192.168.10.0/24에서 호스트에 할당할 수 있는 주소의 개수는? (네트워크 주소와 브로드캐스트 주소 제외)",
+      "choices": ["126", "254", "256", "510"],
+      "answer": 1,
+      "explanation": "/24는 호스트 비트가 8개이므로 전체 주소는 256개이며, 네트워크 주소와 브로드캐스트 주소 2개를 뺀 254개가 호스트에 할당 가능하다. 전체 주소 개수인 256이 가장 흔한 오답이다.",
+      "difficulty": "hard",
+      "source_ref": "출제기준: 프로그래밍 언어 활용 > 네트워크 > IPv4 주소와 서브넷"
+    },
+    {
+      "subject": "프로그래밍 언어 활용",
+      "type": "multiple_choice",
+      "question": "객체지향 개념 중 객체의 속성과 메서드를 하나로 묶고 외부에 필요한 인터페이스만 공개하며 내부 구현을 감추는 것은?",
+      "choices": ["캡슐화(Encapsulation)", "상속(Inheritance)", "다형성(Polymorphism)", "메서드 중복 정의(Overloading)"],
+      "answer": 0,
+      "explanation": "캡슐화는 데이터와 처리를 하나의 단위로 묶고 접근 제어로 내부 구현을 숨기는 원리이다. 상속은 상위 클래스의 속성과 메서드를 물려받는 관계이므로 정보 은닉과 구별해야 한다.",
+      "difficulty": "easy",
+      "source_ref": "출제기준: 프로그래밍 언어 활용 > 객체지향 > 객체지향 기본 개념"
+    },
+    {
+      "subject": "프로그래밍 언어 활용",
+      "type": "multiple_choice",
+      "question": "하나의 메시지(메서드 호출)에 대해 객체의 실제 타입에 따라 서로 다른 구현이 실행되는 객체지향 특성은?",
+      "choices": ["캡슐화", "상속", "다형성(Polymorphism)", "모듈화(Modularity)"],
+      "answer": 2,
+      "explanation": "다형성은 같은 인터페이스를 통해 호출해도 객체의 실제 타입에 맞는 메서드가 실행되게 한다. 상속은 상위 클래스의 기능을 물려받는 관계로, 다형성을 가능하게 하는 수단 중 하나일 뿐 같은 개념이 아니므로 가장 헷갈리는 오답이다.",
+      "difficulty": "hard",
+      "source_ref": "출제기준: 프로그래밍 언어 활용 > 객체지향 > 다형성"
+    },
+    {
+      "subject": "프로그래밍 언어 활용",
+      "type": "multiple_choice",
+      "question": "프로그래밍 언어 번역기 중 소스 프로그램 전체를 먼저 번역하여 실행 파일(목적 코드)을 만든 뒤 실행하는 방식의 번역기는?",
+      "choices": ["인터프리터(Interpreter)", "컴파일러(Compiler)", "링커(Linker)", "로더(Loader)"],
+      "answer": 1,
+      "explanation": "컴파일러는 전체 소스를 한꺼번에 번역하고, 인터프리터는 명령을 한 줄씩 번역하며 실행한다. 링커와 로더는 번역 이후 목적 코드를 연결하거나 메모리에 올리는 도구이므로 번역기로 보기 어렵다.",
+      "difficulty": "easy",
+      "source_ref": "출제기준: 프로그래밍 언어 활용 > 프로그래밍 언어 특성 > 컴파일러와 인터프리터"
+    },
+    {
+      "subject": "프로그래밍 언어 활용",
+      "type": "multiple_choice",
+      "question": "다음 C 코드를 실행했을 때 출력되는 값은?\nint x = 5;\nint *p = &x;\n*p = *p + 2;\nprintf(\"%d\", x);",
+      "choices": ["5", "2", "7", "오류가 발생한다"],
+      "answer": 2,
+      "explanation": "p는 x의 주소를 가리키므로 *p = *p + 2는 x의 값을 5에서 7로 바꾼다. 따라서 x를 출력하면 7이 나온다. *p로 바꾼 값이 x 자체에 반영된다는 점을 놓치면 5를 고르기 쉽다.",
+      "difficulty": "hard",
+      "source_ref": "출제기준: 프로그래밍 언어 활용 > 프로그래밍 언어 특성 > 포인터와 기본 코드 결과"
+    },
+    {
+      "subject": "프로그래밍 언어 활용",
+      "type": "multiple_choice",
+      "question": "다음 Python 코드를 실행했을 때 출력되는 값은?\na = [1, 2, 3]\nb = a\nb.append(4)\nprint(len(a))",
+      "choices": ["3", "1", "4", "오류가 발생한다"],
+      "answer": 2,
+      "explanation": "b = a는 같은 리스트 객체를 가리키므로 b.append(4)는 a의 내용도 바꾸어 a의 길이가 4가 된다. 복사본이 만들어진다고 생각하면 3을 고르는 실수가 생기기 쉽다.",
+      "difficulty": "hard",
+      "source_ref": "출제기준: 프로그래밍 언어 활용 > 프로그래밍 언어 특성 > 참조와 기본 코드 결과"
+    },
+    {
+      "subject": "정보시스템 구축관리",
+      "type": "multiple_choice",
+      "question": "COCOMO 모델의 개발 유형 중 소규모 팀이 익숙한 환경에서 비교적 느슨한 요구사항으로 개발하는 유형은?",
+      "choices": ["유기형(Organic)", "반분리형(Semi-detached)", "내장형(Embedded)", "분산형(Distributed)"],
+      "answer": 0,
+      "explanation": "유기형은 소규모 팀, 익숙한 개발 환경, 유연한 요구사항을 특징으로 한다. 내장형은 하드웨어 등 제약이 엄격하고 복잡한 시스템에 해당하므로 가장 헷갈리는 오답이다.",
+      "difficulty": "medium",
+      "source_ref": "출제기준: 정보시스템 구축관리 > 소프트웨어 개발 방법론/비용 산정 > COCOMO"
+    },
+    {
+      "subject": "정보시스템 구축관리",
+      "type": "multiple_choice",
+      "question": "WBS(Work Breakdown Structure)의 목적으로 가장 적절한 것은?",
+      "choices": ["프로젝트 목표 달성에 필요한 작업을 계층적으로 분해하여 범위를 정의하는 것", "작업 간 선후 관계를 나타내어 가장 긴 경로를 찾는 것", "팀원별 일일 근무 시간을 기록하는 것", "위험 요인의 발생 확률과 영향도를 평가하는 것"],
+      "answer": 0,
+      "explanation": "WBS는 프로젝트 전체 작업을 상위에서 하위로 계층적으로 분해하여 작업 범위를 정의하고 관리 단위를 명확히 한다. 작업 간 선후 관계와 가장 긴 경로를 다루는 것은 일정 네트워크 분석이므로 가장 헷갈리는 오답이다.",
+      "difficulty": "easy",
+      "source_ref": "출제기준: 정보시스템 구축관리 > 프로젝트 관리 > WBS"
+    },
+    {
+      "subject": "정보시스템 구축관리",
+      "type": "multiple_choice",
+      "question": "프로젝트 일정 네트워크에서 시작부터 종료까지 가장 긴 소요 기간을 가지며, 이 경로의 지연이 곧 전체 프로젝트 기간의 지연으로 이어지는 경로는?",
+      "choices": ["최단 경로", "임계 경로(Critical Path)", "자원 할당 경로", "순환 경로"],
+      "answer": 1,
+      "explanation": "임계 경로는 가장 긴 경로로, 이 경로에 있는 작업은 여유(Float)가 0이어서 지연이 곧 전체 일정 지연이 된다. 최단 경로는 가장 짧은 경로이므로 전체 기간을 결정하지 않아 가장 헷갈리는 오답이다.",
+      "difficulty": "medium",
+      "source_ref": "출제기준: 정보시스템 구축관리 > 프로젝트 관리 > 일정 관리(임계 경로)"
+    },
+    {
+      "subject": "정보시스템 구축관리",
+      "type": "multiple_choice",
+      "question": "대칭 키 암호 방식의 특징으로 옳은 것은?",
+      "choices": ["암호화와 복호화에 같은 키를 사용한다", "암호화에는 공개키, 복호화에는 개인키를 사용한다", "암호화된 데이터는 복호화할 수 없다", "키를 따로 분배하지 않아도 된다"],
+      "answer": 0,
+      "explanation": "대칭 키 방식은 송신자와 수신자가 같은 비밀 키를 공유하여 암호화와 복호화를 수행하며 연산이 빠르다. 공개키 방식의 설명이 가장 헷갈리는 오답이며, 대칭 키 방식은 안전한 키 분배가 필요하다.",
+      "difficulty": "easy",
+      "source_ref": "출제기준: 정보시스템 구축관리 > 시스템 보안 > 대칭 키 암호"
+    },
+    {
+      "subject": "정보시스템 구축관리",
+      "type": "multiple_choice",
+      "question": "공개키 암호 방식에서 송신자가 수신자에게 기밀 메시지를 보내기 위해 암호화할 때 사용하는 키는?",
+      "choices": ["송신자의 개인키", "수신자의 공개키", "수신자의 개인키", "두 사람이 공유한 대칭키"],
+      "answer": 1,
+      "explanation": "기밀성을 위해서는 송신자가 수신자의 공개키로 암호화하고, 수신자만 자신의 개인키로 복호화한다. 전자서명에서는 송신자의 개인키를 쓰므로 송신자의 개인키가 가장 헷갈리는 오답이다.",
+      "difficulty": "hard",
+      "source_ref": "출제기준: 정보시스템 구축관리 > 시스템 보안 > 공개키 암호"
+    },
+    {
+      "subject": "정보시스템 구축관리",
+      "type": "multiple_choice",
+      "question": "해시 함수의 일반적인 특성에 대한 설명으로 옳은 것은?",
+      "choices": ["임의 길이의 입력을 고정 길이의 출력으로 변환하며, 출력으로부터 원래 입력을 구하기 어렵다", "같은 입력이라도 호출할 때마다 출력이 달라야 한다", "출력 길이가 입력 길이에 비례하여 늘어난다", "출력값을 복호화하면 원래 입력을 복원할 수 있다"],
+      "answer": 0,
+      "explanation": "해시 함수는 가변 길이 입력을 고정 길이 값으로 바꾸며, 역으로 원문을 계산하기 어려운 일방향성을 가진다. 같은 입력은 항상 같은 해시값을 내야 하므로 호출마다 출력이 달라야 한다는 보기가 가장 흔한 오답이다.",
+      "difficulty": "medium",
+      "source_ref": "출제기준: 정보시스템 구축관리 > 시스템 보안 > 해시 함수"
+    },
+    {
+      "subject": "정보시스템 구축관리",
+      "type": "multiple_choice",
+      "question": "대량의 요청이나 트래픽을 보내 서버의 자원을 고갈시켜 정상 사용자의 서비스 이용을 방해하는 공격은?",
+      "choices": ["DoS(서비스 거부) 공격", "스니핑(Sniffing)", "스푸핑(Spoofing)", "SQL 인젝션"],
+      "answer": 0,
+      "explanation": "DoS 공격은 자원을 고갈시켜 서비스를 마비시키는 것이 목적이다. 스니핑은 네트워크 패킷을 몰래 엿보는 공격이고, 스푸핑은 신뢰된 주소나 개체로 위장하는 공격이므로 헷갈리기 쉽다.",
+      "difficulty": "easy",
+      "source_ref": "출제기준: 정보시스템 구축관리 > 시스템 보안 > 네트워크 공격 기법"
+    },
+    {
+      "subject": "정보시스템 구축관리",
+      "type": "multiple_choice",
+      "question": "웹 애플리케이션에서 사용자 입력값에 SQL 구문을 삽입하여 데이터베이스 질의문의 동작을 조작하는 공격은?",
+      "choices": ["XSS(크로스 사이트 스크립팅)", "CSRF(사이트 간 요청 위조)", "SQL 인젝션", "버퍼 오버플로"],
+      "answer": 2,
+      "explanation": "SQL 인젝션은 입력값을 검증하지 않고 질의문에 이어 붙일 때 발생하며, 바인드 변수 사용과 입력값 검증으로 예방한다. XSS는 악성 스크립트를 페이지에 삽입하는 공격이라 데이터베이스 질의 조작과 구별해야 한다.",
+      "difficulty": "medium",
+      "source_ref": "출제기준: 정보시스템 구축관리 > 시스템 보안 > 웹 공격 기법(SQL 인젝션, XSS)"
+    },
+    {
+      "subject": "정보시스템 구축관리",
+      "type": "multiple_choice",
+      "question": "접근 통제 모델 중 객체의 소유자가 재량으로 다른 사용자에게 접근 권한을 부여하거나 회수할 수 있는 모델은?",
+      "choices": ["MAC(강제적 접근 통제)", "RBAC(역할 기반 접근 통제)", "DAC(임의적 접근 통제)", "ABAC(속성 기반 접근 통제)"],
+      "answer": 2,
+      "explanation": "DAC는 자원의 소유자가 접근 권한을 직접 설정하는 방식이다. MAC는 시스템이 정한 보안 등급 정책에 따라 사용자가 권한을 바꿀 수 없으므로 가장 헷갈리는 오답이다.",
+      "difficulty": "medium",
+      "source_ref": "출제기준: 정보시스템 구축관리 > 시스템 보안 > 접근 통제 모델"
+    },
+    {
+      "subject": "정보시스템 구축관리",
+      "type": "multiple_choice",
+      "question": "사용자에게 권한을 직접 부여하지 않고, 업무 역할(Role)에 권한을 부여한 뒤 사용자를 역할에 배정하여 접근을 통제하는 모델은?",
+      "choices": ["DAC(임의적 접근 통제)", "MAC(강제적 접근 통제)", "RBAC(역할 기반 접근 통제)", "Bell-LaPadula 모델"],
+      "answer": 2,
+      "explanation": "RBAC는 역할에 권한을 묶고 사용자를 역할에 배정하므로 직무가 바뀌어도 역할만 바꾸면 되어 관리가 쉽다. Bell-LaPadula 모델은 기밀성 중심의 MAC 모델이므로 역할 기반 모델과 구별해야 한다.",
+      "difficulty": "medium",
+      "source_ref": "출제기준: 정보시스템 구축관리 > 시스템 보안 > 접근 통제 모델"
+    },
+    {
+      "subject": "정보시스템 구축관리",
+      "type": "multiple_choice",
+      "question": "OSI 7계층 중 데이터 링크 계층에서 MAC 주소를 기준으로 프레임을 필요한 포트로만 전달하는 네트워크 장비는?",
+      "choices": ["스위치(Switch)", "라우터(Router)", "리피터(Repeater)", "허브(Hub)"],
+      "answer": 0,
+      "explanation": "스위치는 MAC 주소 테이블을 이용해 목적지 포트로만 프레임을 전달한다. 라우터는 IP 주소로 경로를 선택하는 3계층 장비이고, 허브와 리피터는 신호를 전체 포트로 뿌리거나 재생하는 1계층 장비이므로 구분해야 한다.",
+      "difficulty": "easy",
+      "source_ref": "출제기준: 정보시스템 구축관리 > 네트워크 장비 > 스위치와 라우터"
+    },
+    {
+      "subject": "정보시스템 구축관리",
+      "type": "multiple_choice",
+      "question": "시큐어 코딩의 기본 원칙 중, 외부에서 입력받은 데이터를 사용하기 전에 형식, 길이, 허용 범위 등을 검사하는 것은?",
+      "choices": ["입력 데이터 검증", "에러 메시지 상세 출력", "하드코딩된 인증 정보 사용", "모든 사용자에게 관리자 권한 부여"],
+      "answer": 0,
+      "explanation": "입력 데이터 검증은 SQL 인젝션과 XSS 등 많은 취약점을 예방하는 기본 원칙이다. 에러 메시지를 상세히 출력하면 내부 정보가 공격자에게 노출되고, 하드코딩과 과도한 권한 부여는 보안을 약화시키므로 모두 잘못된 방식이다.",
+      "difficulty": "medium",
+      "source_ref": "출제기준: 정보시스템 구축관리 > 시스템 보안 > 시큐어 코딩"
+    }
+  ]
+}

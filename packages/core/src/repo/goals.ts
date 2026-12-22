@@ -4,6 +4,7 @@ import { daysBetween } from '../date';
 import { goalTarget, studyProgress, type StudyProgress } from '../progress';
 import { type Certification, type ExamSession, type Goal, GOAL_STATUSES, type GoalStatus, GoalInput } from '../schema';
 import { all, nowIso, parseOrThrow } from './util';
+import { availableCond } from './questions';
 import { getCertificationBySlug } from './certifications';
 import { getExamSession } from './sessions';
 
@@ -130,7 +131,7 @@ export async function listGoals(db: Db, userId: string, today: string): Promise<
     `SELECT g.*, c.slug AS c_slug, c.name AS c_name, c.id AS c_cert_id, c.question_count AS c_question_count,
             s.year AS s_year, s.round AS s_round, s.stage AS s_stage, s.exam_start AS s_exam_start,
             e.name AS e_name,
-            (SELECT COUNT(*) FROM questions q WHERE q.exam_id = g.exam_id) AS question_count,
+            (SELECT COUNT(*) FROM questions q WHERE g.exam_id IS NOT NULL AND ${availableCond('g.exam_id')}) AS question_count,
             (SELECT COUNT(DISTINCT aa.question_id) FROM attempt_answers aa
                JOIN attempts a ON a.id = aa.attempt_id WHERE a.exam_id = g.exam_id) AS answered_count
        FROM user_goals g

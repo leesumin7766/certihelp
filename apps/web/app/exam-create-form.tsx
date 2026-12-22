@@ -49,12 +49,12 @@ export function ExamCreateForm() {
   return (
     <section className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
       <h2 id="create-exam-heading" className="text-lg font-semibold">
-        시험 등록
+        학습 공간 만들기
       </h2>
       <form onSubmit={onSubmit} className="mt-4 space-y-4" noValidate>
         <div>
           <label htmlFor="exam-name" className="block text-sm font-medium text-slate-700">
-            시험 이름
+            학습 공간 이름
           </label>
           <input id="exam-name" name="name" required maxLength={100} placeholder="예: 정보처리기사 필기" className={inputClass} />
         </div>
@@ -88,7 +88,7 @@ export function ExamCreateForm() {
           disabled={pending}
           className="w-full rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
         >
-          {pending ? '등록 중...' : '시험 등록'}
+          {pending ? '만드는 중...' : '학습 공간 만들기'}
         </button>
       </form>
     </section>

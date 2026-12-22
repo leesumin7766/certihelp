@@ -23,6 +23,11 @@ export interface OpenDbOptions {
    * their own path, because import.meta.url does not point at the source tree there.
    */
   defaultFile?: string;
+  /**
+   * Apply migrations only up to this version (1-based), then stop. For migration tests that seed an older schema.
+   * Omitted in the app: every pending migration runs.
+   */
+  upToVersion?: number;
 }
 
 /** Scheme-prefixed value (`file:`, `libsql:`, `https:`) or `:memory:`; anything else is a file path. */
@@ -244,6 +249,11 @@ const MIGRATIONS: Migration[] = [
   // v10, pass judgement (합격 판정, docs/UX-REVIEW-2026-12.md #3): the verdict and the 과락 subjects are stored when an
   // attempt finishes. Nullable and guarded: attempts finished before this version are judged when they are shown.
   migrateAttemptJudgementStep,
+  // v11, shared question bank (docs/UX-REVIEW-2026-12.md #1): admin-curated questions per certification live in the same
+  // `questions` table (scope 'shared', exam_id NULL, cert_id set), so attempts, answers and wrong notes keep working.
+  // exam_id had to become nullable, which SQLite cannot do with ALTER: the table is rebuilt in this step (see
+  // migrateSharedBankStep). Question reports are new.
+  migrateSharedBankStep,
 ];
 
 const V8_SQL = `
@@ -269,6 +279,100 @@ async function migrateAttemptJudgementStep(t: Transaction): Promise<void> {
   if (!cols.some((c) => c.name === 'failed_subjects')) {
     await t.execute('ALTER TABLE attempts ADD COLUMN failed_subjects TEXT');
   }
+}
+
+const V11_QUESTION_COLUMNS =
+  'id, exam_id, subject, type, question, choices, answer, explanation, difficulty, source_ref, created_by, created_at';
+
+/**
+ * v11: shared question bank. Guarded: a database that already has `questions.scope` skips the rebuild.
+ *
+ * `questions.exam_id` is NOT NULL in v10 and shared rows have none, so the table is rebuilt. Dropping `questions` while
+ * foreign keys are on would cascade into attempt_questions and attempt_answers (ON DELETE CASCADE) and destroy the
+ * history. So the two child tables are copied aside and dropped first (nothing references them then), `questions` is
+ * rebuilt and renamed into place, and the child tables are recreated from their v10 definitions and refilled. Every
+ * id is copied as is, so attempts, answers and wrong notes keep pointing at the same rows. One transaction.
+ */
+async function migrateSharedBankStep(t: Transaction): Promise<void> {
+  const cols = (await t.execute('PRAGMA table_info(questions)')).rows;
+  if (!cols.some((c) => c.name === 'scope')) {
+    await t.executeMultiple(`
+      CREATE TABLE questions_v11 (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        exam_id     INTEGER REFERENCES exams(id) ON DELETE CASCADE,
+        subject     TEXT NOT NULL,
+        type        TEXT NOT NULL CHECK (type IN ('multiple_choice', 'short_answer')),
+        question    TEXT NOT NULL,
+        choices     TEXT NOT NULL DEFAULT '[]',
+        answer      TEXT NOT NULL,
+        explanation TEXT NOT NULL DEFAULT '',
+        difficulty  TEXT NOT NULL DEFAULT 'medium' CHECK (difficulty IN ('easy', 'medium', 'hard')),
+        source_ref  TEXT,
+        created_by  TEXT NOT NULL CHECK (created_by IN ('mcp', 'api', 'import')),
+        created_at  TEXT NOT NULL,
+        cert_id     INTEGER REFERENCES certifications(id) ON DELETE CASCADE,
+        scope       TEXT NOT NULL DEFAULT 'personal' CHECK (scope IN ('personal', 'shared')),
+        status      TEXT NOT NULL DEFAULT 'published' CHECK (status IN ('draft', 'published', 'hidden')),
+        reviewed_by TEXT,
+        reviewed_at TEXT,
+        seed_key    TEXT UNIQUE,
+        CHECK (
+          (scope = 'personal' AND exam_id IS NOT NULL AND cert_id IS NULL)
+          OR (scope = 'shared' AND exam_id IS NULL AND cert_id IS NOT NULL)
+        )
+      );
+      INSERT INTO questions_v11 (${V11_QUESTION_COLUMNS}) SELECT ${V11_QUESTION_COLUMNS} FROM questions;
+
+      CREATE TABLE attempt_questions_v11 AS SELECT * FROM attempt_questions;
+      CREATE TABLE attempt_answers_v11 AS SELECT * FROM attempt_answers;
+
+      DROP TABLE attempt_answers;
+      DROP TABLE attempt_questions;
+      DROP TABLE questions;
+      ALTER TABLE questions_v11 RENAME TO questions;
+
+      CREATE TABLE attempt_questions (
+        attempt_id  INTEGER NOT NULL REFERENCES attempts(id) ON DELETE CASCADE,
+        question_id INTEGER NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+        position    INTEGER NOT NULL,
+        PRIMARY KEY (attempt_id, question_id)
+      );
+      INSERT INTO attempt_questions SELECT * FROM attempt_questions_v11;
+      DROP TABLE attempt_questions_v11;
+
+      CREATE TABLE attempt_answers (
+        attempt_id  INTEGER NOT NULL REFERENCES attempts(id) ON DELETE CASCADE,
+        question_id INTEGER NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+        selected    TEXT,
+        is_correct  INTEGER NOT NULL CHECK (is_correct IN (0, 1)),
+        answered_at TEXT NOT NULL,
+        seq         INTEGER NOT NULL,
+        PRIMARY KEY (attempt_id, question_id)
+      );
+      INSERT INTO attempt_answers SELECT * FROM attempt_answers_v11;
+      DROP TABLE attempt_answers_v11;
+      CREATE INDEX IF NOT EXISTS idx_attempt_answers_question_seq ON attempt_answers(question_id, seq);
+
+      CREATE INDEX IF NOT EXISTS idx_questions_exam_subject ON questions(exam_id, subject);
+      CREATE INDEX IF NOT EXISTS idx_questions_cert_status ON questions(cert_id, status);
+    `);
+  }
+  await t.executeMultiple(`
+    CREATE TABLE IF NOT EXISTS question_reports (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      question_id INTEGER NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+      user_id     TEXT NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
+      reason      TEXT NOT NULL CHECK (reason IN ('wrong_answer', 'typo', 'unclear', 'other')),
+      comment     TEXT,
+      created_at  TEXT NOT NULL,
+      resolved_at TEXT,
+      resolved_by TEXT REFERENCES "user"(id) ON DELETE SET NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_question_reports_question ON question_reports(question_id);
+    -- One open report per user and question (a resolved one does not block a new report).
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_question_reports_open
+      ON question_reports(question_id, user_id) WHERE resolved_at IS NULL;
+  `);
 }
 
 const QNET_SOURCE_CODE_BACKFILL: [slug: string, sourceCode: string][] = [
@@ -445,7 +549,7 @@ export async function openDb(opts: OpenDbOptions = {}): Promise<Db> {
       await db.execute('PRAGMA busy_timeout = 5000');
       await db.execute('PRAGMA journal_mode = WAL');
     }
-    await migrate(db);
+    await migrate(db, opts.upToVersion);
   } catch (err) {
     db.close();
     throw err;
@@ -470,7 +574,7 @@ async function legacyUserVersion(db: Conn): Promise<number> {
  * Databases created by the earlier built-in-SQLite version of this code tracked progress in `PRAGMA user_version`.
  * When `_migrations` does not exist yet and user_version > 0, those versions are recorded as applied.
  */
-export async function migrate(db: Db): Promise<void> {
+export async function migrate(db: Db, upToVersion: number = MIGRATIONS.length): Promise<void> {
   const hadTable = await tableExists(db, '_migrations');
   await db.execute(
     'CREATE TABLE IF NOT EXISTS _migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)',
@@ -492,7 +596,7 @@ export async function migrate(db: Db): Promise<void> {
   const applied = new Set(
     (await db.execute('SELECT version FROM _migrations')).rows.map((r) => Number(r.version)),
   );
-  for (let v = 1; v <= MIGRATIONS.length; v++) {
+  for (let v = 1; v <= Math.min(upToVersion, MIGRATIONS.length); v++) {
     if (applied.has(v)) continue; // fast path: no write lock when nothing is pending
     await withTx(db, async (t) => {
       const done = await t.execute({ sql: 'SELECT 1 AS x FROM _migrations WHERE version = ?', args: [v] });

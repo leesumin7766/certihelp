@@ -58,6 +58,8 @@ export default defineConfig({
         GOOGLE_CLIENT_ID: E2E_GOOGLE_CLIENT_ID,
         GOOGLE_CLIENT_SECRET: E2E_GOOGLE_CLIENT_SECRET,
         BETTER_AUTH_SECRET: 'certihelp-e2e-secret-used-only-by-playwright-runs',
+        // The question bank imports this fixture set (TC-BANK), not the real seed folder.
+        CERTIHELP_SEED_DIR: fileURLToPath(new URL('./e2e/fixtures/seed', import.meta.url)),
       },
       reuseExistingServer: false,
       timeout: 180_000,

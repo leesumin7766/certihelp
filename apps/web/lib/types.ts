@@ -5,6 +5,8 @@ export type Selected = number | string | null;
 
 export interface PublicQuestion {
   id: number;
+  /** 'shared': from the certification's question bank (reportable); 'personal': the study space's own question. */
+  source: 'personal' | 'shared';
   subject: string;
   type: 'multiple_choice' | 'short_answer';
   question: string;

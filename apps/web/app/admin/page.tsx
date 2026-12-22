@@ -14,23 +14,26 @@ import { requireAdmin } from '@/lib/session';
 import { UserTable, type AdminUserRow } from './user-table';
 import { ScheduleAdmin, type AdminSession } from './schedule-admin';
 import { QnetSyncPanel } from './qnet-sync-panel';
+import { BankTab } from './bank-tab';
 
 export const dynamic = 'force-dynamic';
 
 type Search = Record<string, string | string[] | undefined>;
 
 /**
- * Admin area. Tabs: 사용자 (accounts; counts only, never another user's exam contents) and 자격증·일정 (certification
- * catalog and exam sessions).
+ * Admin area. Tabs: 사용자 (accounts; counts only, never another user's exam contents), 자격증·일정 (certification
+ * catalog and exam sessions) and 문제은행 (the shared question bank and its reports).
  */
 export default async function AdminPage({ searchParams }: { searchParams: Promise<Search> }) {
   const me = await requireAdmin();
   const sp = await searchParams;
-  const tab = (Array.isArray(sp.tab) ? sp.tab[0] : sp.tab) === 'schedules' ? 'schedules' : 'users';
+  const rawTab = Array.isArray(sp.tab) ? sp.tab[0] : sp.tab;
+  const tab = rawTab === 'schedules' ? 'schedules' : rawTab === 'bank' ? 'bank' : 'users';
 
   const tabs = [
     { key: 'users', label: '사용자', href: '/admin' },
     { key: 'schedules', label: '자격증·일정', href: '/admin?tab=schedules' },
+    { key: 'bank', label: '문제은행', href: '/admin?tab=bank' },
   ] as const;
 
   return (
@@ -54,6 +57,8 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
 
       {tab === 'schedules' ? (
         <SchedulesTab />
+      ) : tab === 'bank' ? (
+        <BankTab adminId={me.id} sp={sp} />
       ) : (
         <UsersTab currentUserId={me.id} />
       )}

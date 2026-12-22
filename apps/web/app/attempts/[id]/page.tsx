@@ -7,6 +7,7 @@ import { failureReasons, ruleText, verdictOf } from '@/lib/pass-view';
 import { parseId } from '@/lib/http';
 import type { Selected } from '@/lib/types';
 import { requireUser } from '@/lib/session';
+import { ReportDialog } from '@/app/_components/report-dialog';
 
 export const dynamic = 'force-dynamic';
 
@@ -228,6 +229,11 @@ export default async function AttemptResultPage({ params }: { params: Promise<{ 
                   {q.explanation || '등록된 해설이 없습니다.'}
                 </span>
               </div>
+              {q.source === 'shared' && (
+                <div className="mt-3 flex justify-end">
+                  <ReportDialog questionId={q.id} />
+                </div>
+              )}
             </li>
           ))}
         </ol>

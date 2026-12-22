@@ -45,6 +45,7 @@ export default async function SolvePage({
   }
 
   const subject = first(sp.subject)?.trim() || undefined;
+  const focus = first(sp.focus) === 'weak' && !subject ? ('weak' as const) : undefined;
   const countNum = Number(first(sp.count));
   const count = Number.isInteger(countNum) && countNum >= 1 && countNum <= 100 ? countNum : undefined;
   const wrong = first(sp.wrong) === '1';
@@ -65,6 +66,6 @@ export default async function SolvePage({
   }
 
   return (
-    <SolveSession examId={examId} mode={mode} subject={subject} count={count} wrong={wrong} resume={resume} />
+    <SolveSession examId={examId} mode={mode} subject={subject} focus={focus} count={count} wrong={wrong} resume={resume} />
   );
 }
