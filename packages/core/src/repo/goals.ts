@@ -14,9 +14,9 @@ import {
 } from '../schema';
 import { all, get, nowIso, parseOrThrow } from './util';
 import { availableCond } from './questions';
-import { getCertificationBySlug } from './certifications';
+import { getCertificationById, getCertificationBySlug } from './certifications';
 import { getExamSession } from './sessions';
-import { findPredictedSession, parsePredictedKey } from '../predict';
+import { findPredictedSession, parsePredictedKey, predictedKey } from '../predict';
 
 interface GoalRow {
   id: number;
@@ -72,6 +72,13 @@ export interface GoalView extends Goal {
   /** Days from `today` to targetDate (negative once the date has passed). */
   daysLeft: number;
   exam: { name: string; questionCount: number } | null;
+  /** The stage of the round this goal is for (official session, else the predicted round), or null for a custom date. */
+  stage: SessionStage | null;
+  /**
+   * For a passed written goal: the practical goal of the same certification and round, when one exists (the next-stage
+   * prompt is hidden then). Null otherwise.
+   */
+  nextStageGoalId: number | null;
   /** Distinct questions of the linked study space answered at least once (0 without a study space). */
   answeredCount: number;
   /**
@@ -262,9 +269,27 @@ export async function listGoals(db: Db, userId: string, today: string): Promise<
       ORDER BY g.target_date, g.id`,
     userId,
   );
+  // Practical goals by certification and round, to find the next stage of each passed written goal.
+  const roundOf = (r: GoalViewRow) => {
+    const year = r.s_year ?? r.pred_year;
+    const round = r.s_round ?? r.pred_round;
+    return year === null || round === null ? null : `${r.cert_id}|${year}|${round}`;
+  };
+  const practicalByRound = new Map<string, number>();
+  for (const r of rows) {
+    const stage = r.s_stage ?? r.pred_stage;
+    const key = roundOf(r);
+    if (stage === 'practical' && key !== null && !practicalByRound.has(key)) practicalByRound.set(key, r.id);
+  }
   return rows.map((r) => ({
     ...toGoal(r),
     cert: { slug: r.c_slug, name: r.c_name },
+    stage: ((r.s_stage ?? r.pred_stage) as SessionStage | null) ?? null,
+    nextStageGoalId: (() => {
+      const key = roundOf(r);
+      if (r.status !== 'passed' || (r.s_stage ?? r.pred_stage) !== 'written' || key === null) return null;
+      return practicalByRound.get(key) ?? null;
+    })(),
     session:
       r.session_id === null || r.s_year === null
         ? null
@@ -312,4 +337,119 @@ export async function dismissGoalDateNotice(db: Db, userId: string, goalId: numb
 export async function deleteGoal(db: Db, userId: string, goalId: number): Promise<boolean> {
   const res = await db.execute({ sql: 'DELETE FROM user_goals WHERE id = ? AND user_id = ?', args: [goalId, userId] });
   return Number(res.rowsAffected) > 0;
+}
+
+export interface NextStageResult {
+  /** 'created': the practical goal was made now. 'existing': it already existed (nothing changed). 'needs-date': no round is known, a date is needed. */
+  status: 'created' | 'existing' | 'needs-date';
+  goal: Goal | null;
+  examId: number | null;
+}
+
+/**
+ * 필기 → 실기 전환 (docs/UX-REVIEW-2026-12.md #10). For a passed goal whose round is the written stage: the same
+ * certification, year and round, stage 'practical'. The practical round is the official session when it exists, else the
+ * predicted one, else the given targetDate. A new study space "<cert> 실기" (no subjects, pass score 60) is created with it.
+ * Idempotent: an existing practical goal of that round is returned as it is. The original goal is not changed.
+ * Null when the user's goal does not exist.
+ */
+export async function startPracticalGoal(
+  db: Db,
+  userId: string,
+  goalId: number,
+  today: string,
+  opts: { targetDate?: string | null } = {},
+): Promise<NextStageResult | null> {
+  const row = await get<GoalRow>(
+    db,
+    'SELECT * FROM user_goals WHERE id = ? AND user_id = ?',
+    goalId,
+    userId,
+  );
+  if (!row) return null;
+
+  // The round this goal is for: its official session, or the predicted round it waits for.
+  let year: number | null = null;
+  let round: number | null = null;
+  let stage: string | null = null;
+  if (row.session_id !== null) {
+    const s = await getExamSession(db, row.session_id);
+    if (s) {
+      year = s.year;
+      round = s.round;
+      stage = s.stage;
+    }
+  } else if (row.pred_year !== null) {
+    year = row.pred_year;
+    round = row.pred_round;
+    stage = row.pred_stage;
+  }
+  if (row.status !== 'passed' || stage !== 'written' || year === null || round === null) {
+    throw new Error('필기 합격으로 처리된 목표에서만 실기 준비를 시작할 수 있어요');
+  }
+
+  // Idempotent: a practical goal of the same certification and round already exists.
+  const existing = await get<GoalRow>(
+    db,
+    `SELECT g.* FROM user_goals g
+       LEFT JOIN exam_sessions s ON s.id = g.session_id
+      WHERE g.user_id = ? AND g.cert_id = ?
+        AND ((s.id IS NOT NULL AND s.year = ? AND s.round = ? AND s.stage = 'practical')
+          OR (g.session_id IS NULL AND g.pred_year = ? AND g.pred_round = ? AND g.pred_stage = 'practical'))
+      ORDER BY g.id LIMIT 1`,
+    userId,
+    row.cert_id,
+    year,
+    round,
+    year,
+    round,
+  );
+  if (existing) {
+    return { status: 'existing', goal: toGoal(existing), examId: existing.exam_id };
+  }
+
+  const cert = (await getCertificationById(db, row.cert_id))!;
+  const official = await get<{ id: number; exam_start: string }>(
+    db,
+    "SELECT id, exam_start FROM exam_sessions WHERE cert_id = ? AND year = ? AND round = ? AND stage = 'practical' AND is_draft = 0",
+    row.cert_id,
+    year,
+    round,
+  );
+  let targetDate: string | null = null;
+  let sessionId: number | null = null;
+  let predYear: number | null = null;
+  let predRound: number | null = null;
+  let predStage: SessionStage | null = null;
+  if (official) {
+    targetDate = official.exam_start;
+    sessionId = official.id;
+  } else {
+    // Not published yet: the goal records the practical round it waits for (pred_*), so the same round is found again
+    // (idempotency) and linkPredictedGoals attaches it to the official round when that is published.
+    predYear = year;
+    predRound = round;
+    predStage = 'practical';
+    const predicted = await findPredictedSession(db, today, predictedKey(row.cert_id, year, round, 'practical'));
+    if (predicted) targetDate = predicted.examStart;
+    else if (opts.targetDate) targetDate = opts.targetDate;
+  }
+  if (targetDate === null) return { status: 'needs-date', goal: null, examId: null };
+  if (targetDate < today) throw new Error('목표 날짜는 오늘 이후여야 합니다');
+
+  return withTx(db, async (t) => {
+    const examRes = await t.execute({
+      sql: `INSERT INTO exams (name, description, subjects, time_limit_min, pass_score, created_at, user_id, cert_id)
+            VALUES (?, NULL, '[]', ?, 60, ?, ?, ?) RETURNING id`,
+      args: [`${cert.name} 실기`, cert.timeLimitMin ?? 60, nowIso(), userId, row.cert_id],
+    });
+    const examId = Number((examRes.rows[0] as unknown as { id: number }).id);
+    const res = await t.execute({
+      sql: `INSERT INTO user_goals (user_id, cert_id, session_id, target_date, status, exam_id, created_at,
+                                    pred_year, pred_round, pred_stage)
+            VALUES (?, ?, ?, ?, 'planned', ?, ?, ?, ?, ?) RETURNING *`,
+      args: [userId, row.cert_id, sessionId, targetDate, examId, nowIso(), predYear, predRound, predStage],
+    });
+    return { status: 'created' as const, goal: toGoal(res.rows[0] as unknown as GoalRow), examId };
+  });
 }

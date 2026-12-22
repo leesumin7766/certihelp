@@ -1,13 +1,15 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { formatClock } from '@/lib/format';
 import type { AttemptDetailResult, RecordedAnswer, Selected } from '@/lib/types';
 
 interface Props {
   /** A fresh attempt (no answers yet) or an unfinished one being continued. */
   data: AttemptDetailResult;
+  /** The real-format mock kind, shown in the header. */
+  kind?: 'full' | 'quick';
 }
 
 /** Raw input per question: a choice index (multiple choice) or the typed text (short answer). */
@@ -35,10 +37,13 @@ function seedFrom(answers: RecordedAnswer[]): { raw: Record<number, Raw>; saved:
   return { raw, saved };
 }
 
-export function MockSession({ data }: Props) {
+export function MockSession({ data, kind = 'full' }: Props) {
   const router = useRouter();
   const questions = data.questions;
   const total = questions.length;
+  // Subjects in the order the plan gave them. Consecutive questions of one subject form a group in the number grid.
+  const subjectOrder = [...new Set(questions.map((q) => q.subject))];
+  const subjectIndexOf = (subject: string) => subjectOrder.indexOf(subject) + 1;
   const deadline = Date.parse(data.startedAt) + data.exam.timeLimitMin * 60_000;
 
   const [index, setIndex] = useState(0);
@@ -172,7 +177,7 @@ export function MockSession({ data }: Props) {
     <div className="space-y-4">
       <header className="sticky top-14 z-10 md:top-16 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3 shadow-sm">
         <div>
-          <p className="text-xs text-slate-500">모의고사</p>
+          <p className="text-xs text-slate-500">{kind === 'quick' ? '빠른 모의고사' : '실전 모의고사'}</p>
           <h1 className="text-lg font-bold">{data.exam.name}</h1>
         </div>
         <div className="flex items-center gap-4">
@@ -212,7 +217,9 @@ export function MockSession({ data }: Props) {
                 <span>
                   문항 <span className="font-semibold text-slate-900">{index + 1}</span> / {total}
                 </span>
-                <span className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-700">{current.subject}</span>
+                <span data-testid="subject-label" className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-700">
+                  과목 {subjectIndexOf(current.subject)}/{subjectOrder.length} · {current.subject}
+                </span>
               </div>
               <h2 data-testid="question-text" data-question-id={current.id} className="whitespace-pre-line text-lg font-semibold leading-relaxed">
                 {current.question}
@@ -289,22 +296,32 @@ export function MockSession({ data }: Props) {
             {questions.map((q, i) => {
               const answered = isAnswered(q.id);
               const isCurrent = i === index;
+              const startsGroup = i === 0 || questions[i - 1].subject !== q.subject;
               return (
-                <button
-                  key={q.id}
-                  type="button"
-                  data-testid={`q-nav-${i + 1}`}
-                  aria-label={`${i + 1}번 문항${answered ? ' (답변함)' : ' (미응답)'}`}
-                  aria-current={isCurrent ? 'step' : undefined}
-                  onClick={() => goTo(i)}
-                  className={`h-10 rounded-md text-sm font-semibold tabular-nums transition ${
-                    answered
-                      ? 'bg-indigo-600 text-white hover:bg-indigo-700'
-                      : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                  } ${isCurrent ? 'ring-2 ring-offset-2 ring-indigo-500' : ''}`}
-                >
-                  {i + 1}
-                </button>
+                <Fragment key={q.id}>
+                  {startsGroup && (
+                    <p
+                      data-testid="q-nav-subject"
+                      className="col-span-full -mb-1 mt-1 truncate text-[11px] font-medium text-slate-500 first:mt-0"
+                    >
+                      {subjectIndexOf(q.subject)}. {q.subject}
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    data-testid={`q-nav-${i + 1}`}
+                    aria-label={`${i + 1}번 문항${answered ? ' (답변함)' : ' (미응답)'}`}
+                    aria-current={isCurrent ? 'step' : undefined}
+                    onClick={() => goTo(i)}
+                    className={`h-10 rounded-md text-sm font-semibold tabular-nums transition ${
+                      answered
+                        ? 'bg-indigo-600 text-white hover:bg-indigo-700'
+                        : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                    } ${isCurrent ? 'ring-2 ring-offset-2 ring-indigo-500' : ''}`}
+                  >
+                    {i + 1}
+                  </button>
+                </Fragment>
               );
             })}
           </div>

@@ -25,3 +25,6 @@ export * from './repo/bank';
 export * from './seed';
 export { PermissionError, ConflictError } from './repo/util';
 export { availableCond, availableArgs, visibleToUserCond, getQuestionRow } from './repo/questions';
+export * from './repo/mock';
+export * from './repo/review';
+export * from './repo/plan';

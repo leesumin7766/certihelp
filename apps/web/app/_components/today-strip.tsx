@@ -1,11 +1,21 @@
 import Link from 'next/link';
 import { BellRing, CalendarRange, CheckCircle2, Target } from 'lucide-react';
 import type { GoalView, ScheduledSession } from '@certihelp/core';
-import { dailyQuota, diffDays } from '@/lib/calendar-grid';
+import { diffDays } from '@/lib/calendar-grid';
 import { formatDate, prepareHrefFor, sessionLabel } from '@/lib/schedule-labels';
 import { dDayOf, registrationCountdown } from '@/lib/schedule-view';
 import { EVENT_STYLE } from '@/lib/event-style';
 import { buttonClass, FOCUS_RING } from './ui';
+
+/** Today's practice set of the nearest goal's study space, computed by the page (see buildDailySet). */
+export interface DailyPlanInfo {
+  examId: number;
+  /** Questions in today's set. */
+  total: number;
+  breakdown: { review: number; weak: number; fresh: number; other: number };
+  /** A daily set was finished today. */
+  done: boolean;
+}
 
 /** Progress ring: an SVG circle with the percentage written in it, so the value is also text. */
 export function ProgressRing({ value, label }: { value: number; label: string }) {
@@ -50,6 +60,7 @@ export function TodayStrip({
   closingSessions,
   wrongCount,
   wrongExamId,
+  daily = null,
 }: {
   today: string;
   signedIn: boolean;
@@ -60,6 +71,8 @@ export function TodayStrip({
   closingSessions: ScheduledSession[];
   wrongCount: number;
   wrongExamId: number | null;
+  /** Today's practice set for the nearest goal's study space, or null when there is no study space or no questions. */
+  daily?: DailyPlanInfo | null;
 }) {
   if (!signedIn) {
     const next = openSessions[0] ?? null;
@@ -130,12 +143,12 @@ export function TodayStrip({
   const goal = goals.find((g) => g.daysLeft >= 0) ?? goals[0] ?? null;
   const questionCount = goal?.exam?.questionCount ?? 0;
   const answered = goal?.answeredCount ?? 0;
-  // Progress and the daily quota are measured against the goal's target (3× the certification's questions), not the bank.
+  // Progress is measured against the goal's target (3× the certification's questions), not the bank.
   const target = goal?.progress.target ?? 0;
   const toTarget = Math.max(0, target - answered);
-  const bankLeft = Math.max(0, questionCount - answered);
-  const quota = goal && goal.exam ? dailyQuota(toTarget, goal.daysLeft) : 0;
   const progressPct = (goal?.progress.ratio ?? 0) * 100;
+  const dailyForGoal = goal && goal.examId !== null && daily && daily.examId === goal.examId ? daily : null;
+  const practiceHref = goal && goal.examId !== null ? `/exams/${goal.examId}/solve?mode=practice&set=daily` : '/study';
 
   return (
     <div data-testid="today-strip" className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1 md:mx-0 md:grid md:grid-cols-2 md:gap-4 md:overflow-visible md:px-0 xl:grid-cols-4">
@@ -233,7 +246,7 @@ export function TodayStrip({
         </div>
       </section>
 
-      {/* (c) today's quota */}
+      {/* (c) today's practice set */}
       <section aria-labelledby="strip-today" className={`${CARD} border-slate-200 bg-white`} data-testid="strip-today">
         <p className={TITLE}>
           <CheckCircle2 aria-hidden="true" className="h-4 w-4 text-emerald-600" />
@@ -242,41 +255,67 @@ export function TodayStrip({
         {goal && goal.exam ? (
           questionCount === 0 ? (
             <>
-              <p className="t-body text-slate-800">학습 공간에 문제를 추가하면 하루 분량을 알려 드려요.</p>
+              <p className="t-body text-slate-800">학습 공간에 문제를 추가하면 오늘의 연습 세트를 만들어 드려요.</p>
               <div className="mt-auto pt-1">
                 <Link href={`/exams/${goal.examId}`} className={buttonClass('primary', 'sm')}>
                   문제 추가하러 가기
                 </Link>
               </div>
             </>
-          ) : bankLeft > 0 ? (
+          ) : dailyForGoal && dailyForGoal.done ? (
+            <>
+              <p className="text-[15px] font-semibold text-emerald-700" data-testid="strip-daily-done">오늘의 연습 완료 ✓</p>
+              <p className="t-meta">내일 복습할 문제가 다시 모여요. 더 풀고 싶다면 한 세트 더 풀 수 있어요.</p>
+              <div className="mt-auto flex flex-wrap gap-3 pt-1 text-sm">
+                <Link href={practiceHref} data-testid="strip-daily-more" className="font-medium text-indigo-700 underline-offset-2 hover:underline">
+                  한 세트 더
+                </Link>
+                <Link href={`/goals/${goal.id}/plan`} className="font-medium text-slate-700 underline-offset-2 hover:underline">
+                  학습 계획 보기
+                </Link>
+              </div>
+            </>
+          ) : dailyForGoal ? (
             <>
               <p className="text-[15px] text-slate-800">
-                오늘 <span className="t-num text-[22px] text-slate-900" data-testid="strip-quota">{quota}문제</span> 풀기
+                <span className="t-num text-[22px] text-slate-900" data-testid="strip-quota">오늘의 연습 {dailyForGoal.total}문제</span>
               </p>
-              <p className="t-meta">
-                목표까지 {toTarget}문제 · 시험까지 {Math.max(goal.daysLeft, 0)}일
-              </p>
-              <div className="mt-auto pt-1">
-                <Link href={`/exams/${goal.examId}/solve?mode=practice`} className={buttonClass('primary', 'sm')}>
-                  연습 시작하기
+              <dl className="grid grid-cols-3 gap-2" data-testid="strip-daily-breakdown">
+                {[
+                  { key: 'review', label: '복습', value: dailyForGoal.breakdown.review, tone: 'bg-amber-50 text-amber-900' },
+                  { key: 'weak', label: '취약 과목', value: dailyForGoal.breakdown.weak, tone: 'bg-rose-50 text-rose-900' },
+                  { key: 'fresh', label: '새 문제', value: dailyForGoal.breakdown.fresh, tone: 'bg-sky-50 text-sky-900' },
+                ].map((t) => (
+                  <div key={t.key} className={`rounded-xl px-2 py-2 ${t.tone}`}>
+                    <dt className="whitespace-nowrap text-[11px] font-medium">{t.label}</dt>
+                    <dd className="t-num text-[18px] leading-tight" data-testid={`daily-count-${t.key}`}>
+                      {t.value}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+              <div className="mt-auto flex flex-wrap gap-2 pt-1">
+                <Link href={practiceHref} data-testid="strip-daily-start" className={buttonClass('primary', 'sm')}>
+                  오늘의 연습 시작
+                </Link>
+                <Link href={`/goals/${goal.id}/plan`} className="self-center text-sm font-medium text-slate-700 underline-offset-2 hover:underline">
+                  학습 계획
                 </Link>
               </div>
             </>
           ) : (
             <>
-              <p className="t-body text-slate-800">준비한 문제를 모두 풀었어요.</p>
-              <p className="t-meta">모의고사로 실력을 확인해 보세요.</p>
-              <div className="mt-auto pt-1">
-                <Link href={`/exams/${goal.examId}/solve?mode=mock`} className={buttonClass('secondary', 'sm')}>
-                  모의고사 보기
+              <p className="t-body text-slate-800">목표까지 {toTarget}문제 남았어요.</p>
+              <div className="mt-auto flex flex-wrap gap-2 pt-1">
+                <Link href={practiceHref} className={buttonClass('primary', 'sm')}>
+                  연습 시작하기
                 </Link>
               </div>
             </>
           )
         ) : (
           <>
-            <p className="t-body text-slate-700">목표 시험을 등록하면 하루 풀 문제 수를 알려 드려요.</p>
+            <p className="t-body text-slate-700">목표 시험을 등록하면 오늘의 연습 세트를 알려 드려요.</p>
             <div className="mt-auto pt-1">
               <Link href="/study" className={buttonClass('secondary', 'sm')}>
                 내 학습 공간

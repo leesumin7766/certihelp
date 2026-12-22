@@ -1,6 +1,7 @@
 import {
   type Attempt,
   type AttemptAnswer,
+  type AttemptKind,
   type AttemptMode,
   ATTEMPT_MODES,
   type Question,
@@ -31,6 +32,8 @@ interface AttemptRow {
   abandoned: number;
   passed: number | null;
   failed_subjects: string | null;
+  kind: string | null;
+  time_limit_min: number | null;
 }
 
 function toAttempt(r: AttemptRow): Attempt {
@@ -46,6 +49,8 @@ function toAttempt(r: AttemptRow): Attempt {
     abandoned: r.abandoned === 1,
     passed: r.passed === null ? null : r.passed === 1,
     failedSubjects: r.failed_subjects === null ? null : (JSON.parse(r.failed_subjects) as string[]),
+    kind: (r.kind ?? null) as AttemptKind | null,
+    timeLimitMin: r.time_limit_min ?? null,
   };
 }
 
@@ -63,12 +68,17 @@ export function gradeAnswer(question: Question, selected: string | number | null
   return normalizeText(String(selected)) === normalizeText(String(question.answer));
 }
 
+/**
+ * Starts an attempt with the given questions, in the given order (that order is the question order the user sees).
+ * `kind` marks what the run was for (daily set, real-format mock); `timeLimitMin` is the time a mock plan gave it.
+ */
 export async function startAttempt(
   db: Db,
   userId: string,
   examId: number,
   mode: AttemptMode,
   questionIds: number[],
+  opts: { kind?: AttemptKind | null; timeLimitMin?: number | null } = {},
 ): Promise<Attempt> {
   await assertExam(db, userId, examId);
   if (!(ATTEMPT_MODES as readonly string[]).includes(mode)) throw new Error(`invalid mode: ${mode}`);
@@ -88,8 +98,8 @@ export async function startAttempt(
       if (!foundIds.has(id)) throw new Error(`question not found in exam ${examId}: ${id}`);
     }
     const res = await tx.execute({
-      sql: 'INSERT INTO attempts (exam_id, mode, started_at, total) VALUES (?, ?, ?, ?) RETURNING *',
-      args: [examId, mode, nowIso(), ids.length],
+      sql: 'INSERT INTO attempts (exam_id, mode, started_at, total, kind, time_limit_min) VALUES (?, ?, ?, ?, ?, ?) RETURNING *',
+      args: [examId, mode, nowIso(), ids.length, opts.kind ?? null, opts.timeLimitMin ?? null],
     });
     const attempt = toAttempt(res.rows[0] as unknown as AttemptRow);
     await tx.batch(

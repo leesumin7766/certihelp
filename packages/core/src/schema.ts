@@ -5,6 +5,9 @@ export const DIFFICULTIES = ['easy', 'medium', 'hard'] as const;
 export const QUESTION_TYPES = ['multiple_choice', 'short_answer'] as const;
 export const CREATED_BY = ['mcp', 'api', 'import'] as const;
 export const ATTEMPT_MODES = ['practice', 'mock'] as const;
+/** What a run was for: the daily practice set, or a real-format mock (full or quick). NULL for ordinary runs. */
+export const ATTEMPT_KINDS = ['daily', 'full', 'quick'] as const;
+export type AttemptKind = (typeof ATTEMPT_KINDS)[number];
 
 export type Difficulty = (typeof DIFFICULTIES)[number];
 export type QuestionType = (typeof QUESTION_TYPES)[number];
@@ -252,6 +255,10 @@ export interface Attempt {
   passed: boolean | null;
   /** Subjects that failed by 과락, stored with `passed`. Null when `passed` is null. */
   failedSubjects: string[] | null;
+  /** The run's kind (migration v13), or null for ordinary practice and mock runs. */
+  kind: AttemptKind | null;
+  /** The time limit the run was given (a mock plan's time), or null: the study space's limit applies. */
+  timeLimitMin: number | null;
 }
 
 export interface AttemptAnswer {

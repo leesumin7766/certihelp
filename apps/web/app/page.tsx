@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import { BookOpen, Bot, CalendarDays, CircleHelp, ClipboardList, Settings } from 'lucide-react';
 import {
+  buildDailySet,
+  dailySetDoneOn,
   getDashboardStats,
   listFavoriteCertIds,
   listGoals,
@@ -19,7 +21,7 @@ import { closingSoon } from '@/lib/calendar-grid';
 import { GoalCard, type GoalCardData } from './_components/goal-card';
 import { DISCLAIMER } from './_components/schedule-ui';
 import { StatsPanel } from './_components/stats-panel';
-import { TodayStrip } from './_components/today-strip';
+import { TodayStrip, type DailyPlanInfo } from './_components/today-strip';
 import { MonthCalendar, DayAgenda, queryString } from './_components/month-calendar';
 import { AgendaList } from './_components/agenda-list';
 import { OnboardingCard } from './_components/onboarding-card';
@@ -38,6 +40,9 @@ type CalFilter = (typeof CAL_FILTERS)[number];
 
 /** Agenda cards on the home page; the schedule page lists the rest. */
 const AGENDA_LIMIT = 8;
+
+/** Stage words after the round in a goal's label (single exams have none). */
+const STAGE_SUFFIX: Partial<Record<string, string>> = { written: ' 필기', practical: ' 실기' };
 
 /** The home page: today strip, this month's calendar, what is coming, my stats and goals, and the feature shortcuts. */
 export default async function DashboardPage({ searchParams }: { searchParams: Promise<Search> }) {
@@ -62,6 +67,21 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const dayParam = first(sp.day);
   const selectedDay = dayParam && /^\d{4}-\d{2}-\d{2}$/.test(dayParam) ? dayParam : monthKey(year, month) === today.slice(0, 7) ? today : null;
 
+  // Today's practice set for the nearest goal's study space (the same goal the today strip shows).
+  const dailyGoal = goals.find((g) => g.daysLeft >= 0) ?? goals[0] ?? null;
+  let daily: DailyPlanInfo | null = null;
+  if (user && dailyGoal && dailyGoal.examId !== null && (dailyGoal.exam?.questionCount ?? 0) > 0) {
+    const set = await buildDailySet(db, user.id, dailyGoal.examId, today);
+    if (set.questionIds.length > 0) {
+      daily = {
+        examId: dailyGoal.examId,
+        total: set.questionIds.length,
+        breakdown: set.breakdown,
+        done: await dailySetDoneOn(db, user.id, dailyGoal.examId, today),
+      };
+    }
+  }
+
   const goalCertIds = new Set(goals.map((g) => g.certId));
   const favSet = new Set(favIds);
   // The calendar shows every session that touches the visible weeks, past ones included.
@@ -83,10 +103,11 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     targetDate: g.targetDate,
     daysLeftLabel: dDayOf(g.targetDate, today),
     certName: g.cert.name,
+    // The stage is named when it is not a single exam (필기 / 실기), so the written and practical goals of one round differ.
     sessionLabel: g.session
-      ? `${g.session.year}년 ${g.session.round}회`
+      ? `${g.session.year}년 ${g.session.round}회${STAGE_SUFFIX[g.session.stage] ?? ''}`
       : g.predicted
-        ? `${g.predicted.year}년 ${g.predicted.round}회 (예상)`
+        ? `${g.predicted.year}년 ${g.predicted.round}회${STAGE_SUFFIX[g.predicted.stage] ?? ''} (예상)`
         : null,
     predicted: g.predicted !== null,
     dateChangeNotice: g.dateChangeNotice
@@ -98,6 +119,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     answered: g.progress.answered,
     target: g.progress.target,
     bankShort: g.progress.bankShort,
+    stage: g.stage,
+    nextStageGoalId: g.nextStageGoalId,
   }));
 
   const dayEvents = selectedDay ? eventsOnDay(calSessions, selectedDay) : [];
@@ -140,6 +163,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           closingSessions={closing}
           wrongCount={stats?.wrongCount ?? 0}
           wrongExamId={stats?.wrongByExam[0]?.examId ?? null}
+          daily={daily}
         />
       </section>
 

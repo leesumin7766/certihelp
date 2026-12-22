@@ -1,7 +1,15 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import {
+  type Attempt,
+  type Db,
+  type MockKind,
   type Question,
+  buildDailySet,
+  buildMockPlan,
+  DAILY_SET_SIZE,
+  todayInSeoul,
+  getAttemptQuestions,
   getExam,
   getWrongAnswers,
   listQuestions,
@@ -31,6 +39,10 @@ const StartBody = z.object({
   wrong: z.boolean().optional(),
   /** 'weak': practise the subject with the lowest correct rate (when none qualifies, all subjects). */
   focus: z.enum(['weak'], { error: 'focus는 weak만 지정할 수 있습니다.' }).optional(),
+  /** Mock only: 'full' (real format, 100 questions) or 'quick' (a short version). Default full. */
+  kind: z.enum(['full', 'quick'], { error: 'kind는 full 또는 quick이어야 합니다.' }).optional(),
+  /** Practice only: 'daily' starts today's practice set (오늘의 연습 세트). */
+  set: z.enum(['daily'], { error: 'set은 daily만 지정할 수 있습니다.' }).optional(),
 });
 
 function shuffle<T>(items: T[]): T[] {
@@ -42,6 +54,25 @@ function shuffle<T>(items: T[]): T[] {
   return a;
 }
 
+/** The start response: the attempt id, the questions in attempt order (answers never included), and the time limit. */
+async function startedResponse(
+  db: Db,
+  userId: string,
+  attempt: Attempt,
+  exam: { name: string },
+  timeLimitMin: number,
+): Promise<NextResponse> {
+  const questions = await getAttemptQuestions(db, userId, attempt.id);
+  const result: StartAttemptResult = {
+    attemptId: attempt.id,
+    mode: attempt.mode,
+    startedAt: attempt.startedAt,
+    exam: { name: exam.name, timeLimitMin },
+    questions: questions.map(toPublic),
+  };
+  return NextResponse.json(result, { status: 201 });
+}
+
 export async function POST(req: Request) {
   const auth = await requireApiUser();
   if (!auth.ok) return auth.response;
@@ -51,6 +82,7 @@ export async function POST(req: Request) {
   const parsed = validate(StartBody, body.value);
   if (!parsed.ok) return apiError(400, parsed.message);
   const { examId, mode, wrong } = parsed.data;
+  const mockKind: MockKind = parsed.data.kind ?? 'full';
 
   const db = await getDb();
   const exam = await getExam(db, userId, examId);
@@ -59,6 +91,25 @@ export async function POST(req: Request) {
     parsed.data.subject ?? (parsed.data.focus === 'weak' ? (await weakestSubject(db, userId, examId)) ?? undefined : undefined);
 
   const limit = parsed.data.count ?? (mode === 'mock' ? MAX_COUNT : 20);
+  // Today's practice set: review, weak subjects, new questions (docs/UX-REVIEW-2026-12.md #9).
+  if (mode === 'practice' && parsed.data.set === 'daily' && !wrong) {
+    const set = await buildDailySet(db, userId, examId, todayInSeoul(), DAILY_SET_SIZE);
+    if (set.questionIds.length === 0) return apiError(400, '출제할 문제가 없습니다. 먼저 문제를 가져오세요.');
+    const attempt = await startAttempt(db, userId, examId, mode, set.questionIds, { kind: 'daily' });
+    return startedResponse(db, userId, attempt, exam, exam.timeLimitMin);
+  }
+
+  // A real-format mock (no subject or count given): the plan picks the questions, their order and the time.
+  if (mode === 'mock' && !wrong && subject === undefined && parsed.data.count === undefined) {
+    const plan = await buildMockPlan(db, userId, examId, mockKind);
+    if (plan.questionIds.length === 0) return apiError(400, '출제할 문제가 없습니다. 먼저 문제를 가져오세요.');
+    const attempt = await startAttempt(db, userId, examId, mode, plan.questionIds, {
+      kind: mockKind,
+      timeLimitMin: plan.timeLimitMin,
+    });
+    return startedResponse(db, userId, attempt, exam, plan.timeLimitMin);
+  }
+
   let chosen: Question[];
   if (wrong) {
     // Wrong-note mode: every question whose most recent recorded answer is wrong, shuffled, then capped.
@@ -73,12 +124,5 @@ export async function POST(req: Request) {
   }
 
   const attempt = await startAttempt(db, userId, examId, mode, chosen.map((q) => q.id));
-  const result: StartAttemptResult = {
-    attemptId: attempt.id,
-    mode,
-    startedAt: attempt.startedAt,
-    exam: { name: exam.name, timeLimitMin: exam.timeLimitMin },
-    questions: chosen.map(toPublic),
-  };
-  return NextResponse.json(result, { status: 201 });
+  return startedResponse(db, userId, attempt, exam, exam.timeLimitMin);
 }

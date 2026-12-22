@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import type { GoalStatus } from '@certihelp/core';
+import type { GoalStatus, SessionStage } from '@certihelp/core';
 import { GOAL_STATUS_LABEL, GOAL_STATUS_ORDER } from '@/lib/schedule-labels';
 
 export interface GoalCardData {
@@ -25,6 +25,10 @@ export interface GoalCardData {
   target: number;
   /** The bank is smaller than the target: show the add-questions hint. */
   bankShort: boolean;
+  /** The stage of the round this goal is for, or null for a custom date. */
+  stage: SessionStage | null;
+  /** The practical goal of the same round, when it exists (then the next-stage prompt is not shown). */
+  nextStageGoalId: number | null;
 }
 
 const STATUS_BADGE: Record<GoalStatus, string> = {
@@ -37,9 +41,37 @@ const STATUS_BADGE: Record<GoalStatus, string> = {
 /** A 목표 시험 on the dashboard: D-day, linked study space shortcuts, status change and delete. */
 export function GoalCard({ goal }: { goal: GoalCardData }) {
   const router = useRouter();
-  const [busy, setBusy] = useState<'status' | 'delete' | 'notice' | null>(null);
+  const [busy, setBusy] = useState<'status' | 'delete' | 'notice' | 'next' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [noticeHidden, setNoticeHidden] = useState(false);
+  // The practical round has no date yet: the user picks one in the inline form.
+  const [needDate, setNeedDate] = useState(false);
+  const [practicalDate, setPracticalDate] = useState('');
+
+  const showNextStagePrompt = goal.status === 'passed' && goal.stage === 'written';
+
+  async function startPractical(targetDate: string | null) {
+    setBusy('next');
+    setError(null);
+    try {
+      const res = await fetch(`/api/goals/${goal.id}/next-stage`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(targetDate ? { targetDate } : {}),
+      });
+      const json = (await res.json().catch(() => ({}))) as { status?: string; error?: string };
+      if (!res.ok) throw new Error(json.error ?? '실기 준비를 시작하지 못했습니다.');
+      if (json.status === 'needs-date') {
+        setNeedDate(true);
+        return;
+      }
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '실기 준비를 시작하지 못했습니다.');
+    } finally {
+      setBusy(null);
+    }
+  }
 
   async function dismissNotice() {
     setBusy('notice');
@@ -94,6 +126,7 @@ export function GoalCard({ goal }: { goal: GoalCardData }) {
 
   return (
     <article
+      id={`goal-${goal.id}`}
       className={`flex h-full flex-col gap-3 rounded-2xl border bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] break-keep ${
         goal.predicted ? 'border-dashed border-slate-400' : 'border-slate-200'
       }`}
@@ -136,6 +169,56 @@ export function GoalCard({ goal }: { goal: GoalCardData }) {
           공식 일정이 나오면 자동으로 맞춰 드려요.
         </p>
       )}
+      {showNextStagePrompt && goal.nextStageGoalId === null && (
+        <div data-testid="next-stage-prompt" className="space-y-3 rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-950">
+          <p className="font-semibold">필기 합격을 축하해요! 실기 준비로 넘어갈까요?</p>
+          {needDate ? (
+            <form
+              className="flex flex-wrap items-end gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (practicalDate) void startPractical(practicalDate);
+              }}
+            >
+              <label className="flex flex-col gap-1 text-[13px] text-emerald-900">
+                실기 시험일
+                <input
+                  type="date"
+                  name="practicalDate"
+                  required
+                  value={practicalDate}
+                  onChange={(e) => setPracticalDate(e.target.value)}
+                  className="h-9 rounded-[10px] border border-emerald-400 bg-white px-2 text-[14px]"
+                />
+              </label>
+              <button
+                type="submit"
+                disabled={busy !== null || !practicalDate}
+                className="h-9 whitespace-nowrap rounded-[10px] bg-emerald-700 px-3 text-[13px] font-medium text-white hover:bg-emerald-800 disabled:opacity-60"
+              >
+                이 날짜로 실기 준비
+              </button>
+            </form>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void startPractical(null)}
+              disabled={busy !== null}
+              className="h-9 whitespace-nowrap rounded-[10px] bg-emerald-700 px-3 text-[13px] font-medium text-white hover:bg-emerald-800 disabled:opacity-60"
+            >
+              {busy === 'next' ? '준비 중…' : '실기 준비 시작'}
+            </button>
+          )}
+        </div>
+      )}
+      {showNextStagePrompt && goal.nextStageGoalId !== null && (
+        <p className="text-sm text-emerald-800" data-testid="next-stage-linked">
+          실기 준비가 시작되어 있어요.{' '}
+          <a href={`#goal-${goal.nextStageGoalId}`} className="font-medium underline-offset-2 hover:underline">
+            실기 목표 보기
+          </a>
+        </p>
+      )}
       {goal.examId !== null && (
         <p className="text-sm text-slate-600">
           학습 공간 <span className="font-medium text-slate-900">{goal.examName}</span> · 문제 {goal.questionCount}개
@@ -160,6 +243,12 @@ export function GoalCard({ goal }: { goal: GoalCardData }) {
             학습 공간 열기
           </Link>
         )}
+        <Link
+          href={`/goals/${goal.id}/plan`}
+          className="inline-flex h-8 items-center rounded-[10px] px-2 text-[13px] font-medium text-indigo-700 hover:bg-indigo-50"
+        >
+          학습 계획 보기
+        </Link>
         <label className="flex items-center gap-2 text-sm text-slate-700">
           <span className="whitespace-nowrap">진행 상태</span>
           <select

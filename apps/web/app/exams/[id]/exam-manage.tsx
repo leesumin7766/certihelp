@@ -29,7 +29,7 @@ export function ExamManage({ exam }: { exam: ExamSettings }) {
           onClick={() => setMode(mode === 'edit' ? 'idle' : 'edit')}
           className={`${buttonClass} border-slate-300 bg-white text-slate-700 hover:bg-slate-50`}
         >
-          시험 수정
+          학습 공간 수정
         </button>
         <button
           type="button"
@@ -38,7 +38,7 @@ export function ExamManage({ exam }: { exam: ExamSettings }) {
           onClick={() => setMode(mode === 'delete' ? 'idle' : 'delete')}
           className={`${buttonClass} border-red-300 bg-white text-red-700 hover:bg-red-50`}
         >
-          시험 삭제
+          학습 공간 삭제
         </button>
       </div>
       {mode === 'edit' && <ExamEditForm exam={exam} onDone={() => setMode('idle')} />}
@@ -72,7 +72,7 @@ function ExamEditForm({ exam, onDone }: { exam: ExamSettings; onDone: () => void
     });
     setPending(false);
     if (!res.ok) {
-      setError(await readApiError(res, '시험을 수정하지 못했습니다.'));
+      setError(await readApiError(res, '학습 공간을 수정하지 못했습니다.'));
       return;
     }
     onDone();
@@ -87,7 +87,7 @@ function ExamEditForm({ exam, onDone }: { exam: ExamSettings; onDone: () => void
     >
       <div className="sm:col-span-2">
         <label htmlFor="exam-edit-name" className="block text-sm font-medium text-slate-700">
-          시험 이름
+          학습 공간 이름
         </label>
         <input id="exam-edit-name" name="name" required maxLength={100} defaultValue={exam.name} className={inputClass} data-testid="exam-edit-name" />
       </div>
@@ -169,7 +169,7 @@ function ExamDeletePanel({ exam, onCancel }: { exam: ExamSettings; onCancel: () 
     const res = await fetch(`/api/exams/${exam.id}`, { method: 'DELETE' });
     if (!res.ok) {
       setPending(false);
-      setError(await readApiError(res, '시험을 삭제하지 못했습니다.'));
+      setError(await readApiError(res, '학습 공간을 삭제하지 못했습니다.'));
       return;
     }
     router.push('/study');
@@ -184,14 +184,14 @@ function ExamDeletePanel({ exam, onCancel }: { exam: ExamSettings; onCancel: () 
       className="space-y-4 rounded-lg border border-red-300 bg-red-50 p-5"
     >
       <h2 id="exam-delete-title" className="font-semibold text-red-800">
-        시험을 삭제합니다
+        학습 공간을 삭제합니다
       </h2>
       <p className="text-sm text-red-800">
-        자료, 문제, 응시 기록, 요약본이 모두 삭제되며 되돌릴 수 없습니다. 계속하려면 시험 이름 <strong>{exam.name}</strong>을(를) 그대로 입력하세요.
+        자료, 내가 추가한 문제, 응시 기록, 요약본이 모두 삭제되며 (공용 문제는 남습니다) 되돌릴 수 없습니다. 계속하려면 학습 공간 이름 <strong>{exam.name}</strong>을(를) 그대로 입력하세요.
       </p>
       <div>
         <label htmlFor="exam-delete-confirm" className="block text-sm font-medium text-slate-700">
-          시험 이름 입력
+          학습 공간 이름 입력
         </label>
         <input
           id="exam-delete-confirm"

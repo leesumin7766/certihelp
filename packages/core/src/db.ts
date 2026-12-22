@@ -258,6 +258,10 @@ const MIGRATIONS: Migration[] = [
   // (pred_* columns, linked to the real session once it is published) and get a notice when the date changes.
   // exam_sessions.is_draft hides admin drafts (copied from last year) from users until they are saved. Guarded.
   migrateDraftsAndPredictionsStep,
+  // v13, real-format mock exams and the daily practice set (docs/UX-REVIEW-2026-12.md #7, #9). attempts.kind says what a
+  // run was for ('daily', 'full', 'quick'; NULL for ordinary runs). attempts.time_limit_min keeps the time a mock plan
+  // gave, so a resumed mock keeps its timer. Both columns are nullable and guarded.
+  migrateAttemptPlanStep,
 ];
 
 const V8_SQL = `
@@ -282,6 +286,16 @@ async function migrateAttemptJudgementStep(t: Transaction): Promise<void> {
   }
   if (!cols.some((c) => c.name === 'failed_subjects')) {
     await t.execute('ALTER TABLE attempts ADD COLUMN failed_subjects TEXT');
+  }
+}
+
+async function migrateAttemptPlanStep(t: Transaction): Promise<void> {
+  const cols = (await t.execute('PRAGMA table_info(attempts)')).rows;
+  if (!cols.some((c) => c.name === 'kind')) {
+    await t.execute("ALTER TABLE attempts ADD COLUMN kind TEXT CHECK (kind IN ('daily', 'full', 'quick'))");
+  }
+  if (!cols.some((c) => c.name === 'time_limit_min')) {
+    await t.execute('ALTER TABLE attempts ADD COLUMN time_limit_min INTEGER');
   }
 }
 

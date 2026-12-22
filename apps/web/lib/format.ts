@@ -37,3 +37,11 @@ export function formatClock(totalSeconds: number): string {
   const m = Math.floor(s / 60);
   return `${String(m).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 }
+
+/** The topic particle for a Korean word: 은 after a final consonant, 는 after a vowel (or no final letter). */
+export function topicParticle(word: string): '은' | '는' {
+  const last = word.trim().slice(-1);
+  const code = last.charCodeAt(0);
+  if (code < 0xac00 || code > 0xd7a3) return '는';
+  return (code - 0xac00) % 28 === 0 ? '는' : '은';
+}

@@ -49,6 +49,10 @@ export default async function SolvePage({
   const countNum = Number(first(sp.count));
   const count = Number.isInteger(countNum) && countNum >= 1 && countNum <= 100 ? countNum : undefined;
   const wrong = first(sp.wrong) === '1';
+  // Real-format mock: full (default) or quick. Ignored for practice.
+  const kind = mode === 'mock' ? (first(sp.kind) === 'quick' ? ('quick' as const) : ('full' as const)) : undefined;
+  // Practice: the daily set (오늘의 연습 세트) instead of a subject or the whole bank.
+  const set = mode === 'practice' && first(sp.set) === 'daily' ? ('daily' as const) : undefined;
 
   // An unfinished attempt of this mode can be continued. Wrong-note runs and ?new=1 always start fresh.
   let resume: ResumeInfo | undefined;
@@ -66,6 +70,16 @@ export default async function SolvePage({
   }
 
   return (
-    <SolveSession examId={examId} mode={mode} subject={subject} focus={focus} count={count} wrong={wrong} resume={resume} />
+    <SolveSession
+      examId={examId}
+      mode={mode}
+      subject={subject}
+      focus={focus}
+      count={count}
+      wrong={wrong}
+      kind={kind}
+      set={set}
+      resume={resume}
+    />
   );
 }

@@ -66,7 +66,7 @@ certihelp/
 | `materials` | id, exam_id, title, content(텍스트), created_at — 검색용 FTS5 테이블 `materials_fts`(청크 단위) |
 | `questions` | id, exam_id(개인 문제: 학습 공간 id, 공용 문제: NULL), subject, type, question, choices(JSON), answer, explanation, difficulty, source_ref, created_by(mcp/api/import), created_at, **scope**(personal/shared), **cert_id**(공용 문제의 자격증), **status**(draft/published/hidden, 공용 문제), reviewed_by, reviewed_at, seed_key(기본 세트 가져오기 중복 방지) |
 | `question_reports` | id, question_id, user_id, reason(wrong_answer/typo/unclear/other), comment, created_at, resolved_at, resolved_by. 열린 신고는 사용자당 문제 하나 |
-| `attempts` | id, exam_id, mode(practice/mock), started_at, finished_at, score, total |
+| `attempts` | id, exam_id, mode(practice/mock), started_at, finished_at, score, total, kind(daily/full/quick, NULL), time_limit_min(NULL) |
 | `attempt_answers` | attempt_id, question_id, selected, is_correct |
 | `summaries` | id, exam_id, title, markdown, created_at |
 
@@ -385,6 +385,16 @@ Google은 실제로 열지 않습니다. E2E는 더미 `GOOGLE_CLIENT_ID`/`SECRE
 - **TC-SYNC-WEB-01~03** 응답 해석(JSON 오류, XML 키 오류·호출 한도), 요청 주소와 키 가림, 출처·추가 접수 표시 — `apps/web/test/qnet-sync.test.ts` (Vitest)
 - **TC-SYNC-05 (수동, 배포 후)** CRON_SECRET 없이 `/api/cron/sync-schedules` → 401, 올바른 bearer → 200과 집계, 관리자 "지금 동기화" 성공, 재실행 시 추가 0건
 
+### TC-STAGE·TC-PLAN·TC-MOCK·TC-DAILY (실전 모의고사·오늘의 연습·학습 계획·실기 전환, 4단계)
+- **TC-CORE-MOCK** 실전 모의고사 계획: 자격증 과목 순서, 과목별 문항 수(full 20 · quick 5), 문제 부족 보고, 빠른 모의고사 시간 비례(150분 × 25 ÷ 100 = 38분, 최소 10분), 문제 없는 학습 공간의 무작위 출제, 적게 푼 문제 우선 — `packages/core/test/mock-plan.test.ts` (Vitest)
+- **TC-CORE-REVIEW** 복습 간격과 오늘의 연습 세트: 최근 답이 틀리면 다음 날 복습, 틀렸다가 맞히면 연속 1회 +3일·2회 +7일·3회 이상 졸업, 복습은 기한이 지난 순서, 세트는 복습 절반 이하·취약 과목 30% 이하·새 문제 과목 순서·중복 없음·같은 날 같은 세트 — `packages/core/test/review.test.ts` (Vitest)
+- **TC-CORE-PLAN** 주차별 학습 계획: 월~일(서울) 주 경계, 목표 7일 이내는 실전 대비 한 주, 마지막 2주(3주 이하면 1주)는 실전 대비, 주별 문제 목표는 남은 문제를 남은 주로 나눈 값, 취약 과목 1.5배, 이번 주 완료 수, 지난 목표 날짜 — `packages/core/test/study-plan.test.ts` (Vitest)
+- **TC-CORE-STAGE** 필기 → 실기: 실제 실기 회차·예상 회차·날짜 직접 입력 순서로 만들기, 같은 회차 실기 목표가 있으면 그대로 연결(두 번 눌러도 중복 없음), 필기 합격 상태만 가능 — `packages/core/test/next-stage.test.ts` (Vitest)
+- **TC-MOCK-01** 정보처리기사 학습 공간: 실전·빠른 모의고사 버튼의 문항 수와 시간, "데이터베이스 구축은 20문항 중 2문항만 출제됩니다 (문제 부족)" 안내, 빠른 모의고사의 과목 묶음(번호판 과목 제목), 과목별 결과 표 (Playwright)
+- **TC-DAILY-01** 어제 틀린 문제가 오늘의 연습 세트의 복습 3문항으로 들어가고, 시작 버튼, 세트를 끝내면 "오늘의 연습 완료 ✓" 와 "한 세트 더" (Playwright, 날짜 되돌리기는 테스트에서 DB에 직접 씀)
+- **TC-PLAN-01** 목표가 8주 뒤: 8주 목록, 마지막 2주 실전 대비, 이번 주 강조와 과목별 목표(10문항), 두 문제를 풀면 이번 주 진행이 2/10 (Playwright)
+- **TC-STAGE-01** 필기 목표를 합격 처리 → "필기 합격을 축하해요!" → 실기 날짜 입력 → 실기 목표와 "정보처리기사 실기" 학습 공간 생성, 다시 요청해도 하나만 (Playwright)
+
 ### 관리자: 작년 회차로 초안 만들기
 
 큐넷 연간 시험일정 공고가 나오기 전에는 2027년 회차가 없어 사용자에게 예상 일정만 보입니다. 공고가 나오면 다음 순서로 입력하세요.
@@ -458,6 +468,7 @@ MCP 서버는 DB의 계정 하나를 대신합니다. 계정이 여러 개면 `C
 | 11. 공식 일정 자동 동기화 (D2) | ✅ 구현 (배포 확인 전) | TC-SYNC-01~04, TC-SYNC-WEB-01~03 (Vitest). 실제 공공데이터 API로 2026·2027 항목을 읽어 동기화하고 재실행 무변경을 확인. 설정: [`docs/DEPLOY.md`](docs/DEPLOY.md) 10단계. TC-SYNC-05는 배포 후 수동 확인 |
 | 12. 공용 문제은행 (2단계) | ✅ 완료 (배포 확인 전) | TC-CORE-BANK (Vitest, 마이그레이션 v11 포함), TC-BANK-01~05 (Playwright). 기본 세트 파일: `packages/core/seed/` (JSON, 문제 은행 설명은 위 "공용 문제은행" 절). 실제 기본 세트 내용의 검수는 운영자가 관리자 화면에서 진행 |
 | 13. 일정 공백 해소 (3단계) | ✅ 구현 (실제 데이터 확인 보류) | TC-CORE-30~34, TC-WEB-PRED (Vitest), TC-PRED-01~05 (Playwright, 한 묶음으로 실행). 작년 회차로 예상 일정을 계산하고, 공식 회차가 나오면 목표가 자동으로 연결됨. 관리자 방법은 아래 "관리자: 작년 회차로 초안 만들기" 참고. 실제 공공데이터 API 확인은 네트워크 제한으로 보류 |
+| 14. 실전 모의고사·오늘의 연습·학습 계획·실기 전환 (4단계) | ✅ 구현 (배포 확인 전) | TC-CORE-MOCK, TC-CORE-REVIEW, TC-CORE-PLAN, TC-CORE-STAGE (Vitest, 마이그레이션 v13 포함), TC-MOCK-01, TC-DAILY-01, TC-PLAN-01, TC-STAGE-01 (Playwright). 실전 모의고사는 자격증의 과목별 문항 수와 시간을 따르고, 오늘의 연습은 복습·취약 과목·새 문제로 구성됩니다. 학습 계획은 `/goals/[id]/plan`. |
 
 ### 알려진 한계 (개선 예정)
 - PDF 한글 글꼴은 사용자 PC에 설치된 글꼴(맑은 고딕 등)을 사용

@@ -2,17 +2,22 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import {
   bankTotals,
+  buildMockPlan,
   countBySubject,
   effectivePassRule,
   getAttemptResult,
   getExam,
   getSubjectStats,
   listAttempts,
+  dailySetDoneOn,
   listQuestions,
+  reviewQueue,
+  shortSubjects,
+  todayInSeoul,
   weakestSubject,
 } from '@certihelp/core';
 import { getDb } from '@/lib/db';
-import { formatDateTime, formatPercent, MODE_LABEL } from '@/lib/format';
+import { formatDateTime, formatPercent, MODE_LABEL, topicParticle } from '@/lib/format';
 import { ruleShort, verdictOf } from '@/lib/pass-view';
 import { parseId } from '@/lib/http';
 import { ExamManage } from './exam-manage';
@@ -65,6 +70,7 @@ export default async function ExamDashboardPage({ params }: { params: Promise<{ 
   const totals = await bankTotals(db, userId, examId);
   const subjectCounts = bySubjectOrder(await countBySubject(db, userId, examId));
   const weak = await weakestSubject(db, userId, examId);
+  const dailyDone = await dailySetDoneOn(db, userId, examId, todayInSeoul());
   const attempts = await listAttempts(db, userId, examId, 10);
   // Finished attempts carry their verdict: stored when they finished, judged now for older ones.
   const verdicts = new Map(
@@ -81,9 +87,21 @@ export default async function ExamDashboardPage({ params }: { params: Promise<{ 
   const empty = totals.total === 0;
   const subjectNames = subjectCounts.map((s) => s.subject);
 
+  // Real-format mock plans: the numbers on the buttons and the 문제 부족 notes come from the same plan the start uses.
+  const fullPlan = await buildMockPlan(db, userId, examId, 'full');
+  const quickPlan = await buildMockPlan(db, userId, examId, 'quick');
+  const mockShortage = shortSubjects(fullPlan);
+  const mockButtons = [
+    { kind: 'full' as const, label: '실전 모의고사', plan: fullPlan, testId: 'mock-full' },
+    { kind: 'quick' as const, label: '빠른 모의고사', plan: quickPlan, testId: 'mock-quick' },
+  ];
+
+  // Spaced review: questions whose review is due today or earlier (docs/UX-REVIEW-2026-12.md #9).
+  const today = todayInSeoul();
+  const reviewCount = (await reviewQueue(db, userId, examId, today)).length;
+
   const modes = [
-    { href: `/exams/${examId}/solve?mode=mock`, label: '모의고사', desc: 'CBT 형식, 타이머와 일괄 채점' },
-    { href: `/exams/${examId}/wrong`, label: '오답노트', desc: '틀린 문제만 다시 풀기' },
+    { href: `/exams/${examId}/wrong`, label: '오답노트', desc: '틀린 문제만 다시 풀기', badge: reviewCount > 0 ? `복습할 문제 ${reviewCount}개` : null },
     { href: `/exams/${examId}/summaries`, label: '요약본', desc: '요약본 목록' },
   ];
 
@@ -152,7 +170,29 @@ export default async function ExamDashboardPage({ params }: { params: Promise<{ 
             <span className="block font-semibold">연습</span>
             <span className="mt-1 block text-xs text-indigo-100">한 문제씩 풀고 바로 정답 확인</span>
             <div className="mt-3">
-              <PracticeLauncher examId={examId} subjects={subjectNames} weakSubject={weak} />
+              <PracticeLauncher examId={examId} subjects={subjectNames} weakSubject={weak} dailyDone={dailyDone} />
+            </div>
+          </div>
+          <div className="rounded-lg border border-slate-200 bg-white p-4" data-testid="mock-card">
+            <span className="block font-semibold">모의고사</span>
+            <span className="mt-1 block text-xs text-slate-500">CBT 형식, 타이머와 일괄 채점</span>
+            <div className="mt-3 flex flex-col gap-2">
+              {mockButtons.map((b) =>
+                b.plan.questionIds.length === 0 ? (
+                  <span key={b.kind} className="rounded-md border border-dashed border-slate-300 px-3 py-2 text-sm text-slate-400">
+                    {b.label} (문제 없음)
+                  </span>
+                ) : (
+                  <Link
+                    key={b.kind}
+                    href={`/exams/${examId}/solve?mode=mock&kind=${b.kind}`}
+                    data-testid={b.testId}
+                    className="rounded-md border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm font-medium text-indigo-800 hover:bg-indigo-100"
+                  >
+                    {b.label} ({b.plan.questionIds.length}문항 · {b.plan.timeLimitMin}분)
+                  </Link>
+                ),
+              )}
             </div>
           </div>
           {modes.map((m) => (
@@ -161,11 +201,30 @@ export default async function ExamDashboardPage({ params }: { params: Promise<{ 
               href={m.href}
               className="rounded-lg border border-slate-200 bg-white p-4 transition hover:border-indigo-300 hover:shadow"
             >
-              <span className="block font-semibold">{m.label}</span>
+              <span className="flex flex-wrap items-center gap-2 font-semibold">
+                {m.label}
+                {m.badge && (
+                  <span data-testid="review-badge" className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">
+                    {m.badge}
+                  </span>
+                )}
+              </span>
               <span className="mt-1 block text-xs text-slate-500">{m.desc}</span>
             </Link>
           ))}
         </div>
+        {mockShortage.length > 0 && (
+          <div data-testid="mock-shortage" className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+            <p className="font-semibold">모의고사 문제가 부족해 일부 과목이 덜 출제됩니다</p>
+            <ul className="mt-2 grid gap-1 sm:grid-cols-2">
+              {mockShortage.map((p) => (
+                <li key={p.subject}>
+                  {p.subject}{topicParticle(p.subject)} {p.wanted}문항 중 {p.picked}문항만 출제됩니다 (문제 부족)
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </section>
 
       <section aria-labelledby="stats-heading" className="space-y-3">
