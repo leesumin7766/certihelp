@@ -11,8 +11,14 @@ interface Props {
   examId: number;
   mode: Mode;
   subject?: string;
+  /** 'weak' asks the server for the weakest subject (취약 과목) instead of a fixed subject. */
+  focus?: 'weak';
   count?: number;
   wrong: boolean;
+  /** Mock only: the real-format mock to start ('full' or 'quick'). */
+  kind?: 'full' | 'quick';
+  /** Practice only: 'daily' starts today's practice set. */
+  set?: 'daily';
   /** An unfinished attempt of this mode exists: ask whether to continue it or start over. */
   resume?: ResumeInfo;
 }
@@ -32,7 +38,7 @@ async function errorMessage(res: Response, fallback: string): Promise<string> {
  * Chooses how the attempt starts (new, or continue an unfinished one), then hands over to the
  * mode-specific session UI. The attempt is created through the JSON API, never by the page itself.
  */
-export function SolveSession({ examId, mode, subject, count, wrong, resume }: Props) {
+export function SolveSession({ examId, mode, subject, focus, count, wrong, kind, set, resume }: Props) {
   const [state, setState] = useState<State>(() => (resume ? { status: 'choose', resume } : { status: 'loading' }));
   const started = useRef(false);
 
@@ -41,7 +47,7 @@ export function SolveSession({ examId, mode, subject, count, wrong, resume }: Pr
     const res = await fetch('/api/attempts', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ examId, mode, subject, count, wrong }),
+      body: JSON.stringify({ examId, mode, subject, focus, count, wrong, kind, set }),
     });
     if (!res.ok) {
       setState({ status: 'error', message: await errorMessage(res, '시험을 시작하지 못했습니다.') });
@@ -83,7 +89,7 @@ export function SolveSession({ examId, mode, subject, count, wrong, resume }: Pr
     started.current = true;
     run(startNew);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [examId, mode, subject, count, wrong]);
+  }, [examId, mode, subject, focus, count, wrong, kind, set]);
 
   if (state.status === 'choose') {
     const r = state.resume;
@@ -134,7 +140,7 @@ export function SolveSession({ examId, mode, subject, count, wrong, resume }: Pr
     );
   }
   return mode === 'mock' ? (
-    <MockSession data={state.data} />
+    <MockSession data={state.data} kind={kind ?? 'full'} />
   ) : (
     <PracticeSession examId={examId} data={state.data} wrong={wrong} />
   );

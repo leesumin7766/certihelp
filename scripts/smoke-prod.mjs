@@ -159,7 +159,7 @@ async function signInThroughUi(page, email, password) {
 async function examIdFromHome(page, name) {
   const card = page.getByTestId('exam-card').filter({ hasText: name });
   await expect(card).toHaveCount(1);
-  const href = await card.getAttribute('href');
+  const href = await card.getByTestId('exam-card-link').getAttribute('href');
   return Number(href.split('/').pop());
 }
 
@@ -198,17 +198,17 @@ try {
   const aPage = await state.adminCtx.newPage();
   await step('관리자 로그인 (UI)', async () => {
     await signInThroughUi(aPage, ADMIN_EMAIL, ADMIN_PASSWORD);
-    await expect(aPage.getByRole('link', { name: '관리 페이지', exact: true })).toHaveCount(1);
+    await expect(aPage.getByRole('link', { name: '관리', exact: true })).toHaveCount(1);
   });
 
   // 4. Exam created through the home form.
-  await step('시험 등록 (UI)', async () => {
-    await aPage.goto('/');
-    await aPage.getByLabel('시험 이름').fill(examName);
+  await step('학습 공간 만들기 (UI)', async () => {
+    await aPage.goto('/study');
+    await aPage.getByLabel('학습 공간 이름').fill(examName);
     await aPage.getByLabel('과목 (쉼표로 구분)').fill('DB, OS');
     await aPage.getByLabel('제한시간(분)').fill('60');
     await aPage.getByLabel('합격 점수').fill('60');
-    await aPage.getByRole('button', { name: '시험 등록' }).click();
+    await aPage.getByRole('button', { name: '학습 공간 만들기' }).click();
     state.examId = await examIdFromHome(aPage, examName);
     expect(state.examId).toBeGreaterThan(0);
   });
@@ -285,6 +285,8 @@ try {
   // 10. No API key: the BYOK notice is shown instead of the generator.
   await step('BYOK: 키가 없으면 설정 안내 표시', async () => {
     await aPage.goto(examUrl);
+    // The advanced section (JSON, MCP, BYOK) is collapsed once the study space has questions.
+    await aPage.getByText('문제 직접 추가 (고급)').click();
     await expect(aPage.getByTestId('byok-no-key')).toBeVisible();
     await expect(aPage.getByTestId('byok-panel')).toHaveCount(0);
   });
@@ -410,7 +412,7 @@ try {
     await aPage.getByTestId('exam-delete-toggle').click();
     await aPage.getByTestId('exam-delete-confirm-input').fill(examName);
     await aPage.getByTestId('exam-delete-confirm').click();
-    await expect(aPage).toHaveURL(`${BASE_URL}/`);
+    await expect(aPage).toHaveURL(`${BASE_URL}/study`);
     state.examDeleted = true;
     const gone = await aPage.goto(examUrl);
     expect(gone?.status()).toBe(404);
@@ -436,7 +438,7 @@ try {
     const api = await state.throwawayCtx.request.get(`/api/attempts/1`);
     expect(api.status()).toBe(401);
     const page = await state.throwawayCtx.newPage();
-    await page.goto('/');
+    await page.goto('/study');
     await expect(page).toHaveURL(/\/sign-in/);
     await page.close();
   });

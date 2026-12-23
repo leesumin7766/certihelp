@@ -2,12 +2,24 @@ import { getSessionCookie } from 'better-auth/cookies';
 import { NextResponse, type NextRequest } from 'next/server';
 import { canonicalDecision, publicOriginFrom } from '@/lib/origin';
 
-/** Paths the cookie gate skips: the auth pages and API, the public discovery documents and the MCP endpoint. */
+/**
+ * Paths the cookie gate skips: the auth pages and API, the public discovery documents, the MCP endpoint and the public
+ * pages (dashboard, schedules, certification pages, guide, calendar downloads). The public pages still show personal sections when a session
+ * exists: they call getCurrentUser(), not requireUser().
+ */
 function isOpenPath(pathname: string): boolean {
   return (
+    pathname === '/' ||
+    pathname === '/schedules' ||
+    pathname.startsWith('/certs/') ||
+    pathname === '/guide' ||
+    // Calendar downloads: the session file is public like the schedule; the personal feed checks its own token.
+    pathname.startsWith('/api/calendar/session/') ||
+    pathname === '/api/calendar/me.ics' ||
     pathname === '/sign-in' ||
     pathname === '/sign-up' ||
     pathname.startsWith('/api/auth/') ||
+    pathname.startsWith('/api/cron/') || // Vercel Cron: the route checks its own bearer secret (CRON_SECRET)
     pathname === '/api/mcp' ||
     pathname.startsWith('/api/mcp/') ||
     pathname.startsWith('/.well-known/')

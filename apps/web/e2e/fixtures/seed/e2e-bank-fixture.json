@@ -1,0 +1,73 @@
+{
+  "cert": "info-processing-engineer",
+  "title": "E2E 테스트 세트",
+  "version": 1,
+  "license": "E2E 전용 자작 문항",
+  "questions": [
+    {
+      "subject": "데이터베이스",
+      "type": "multiple_choice",
+      "question": "E2E 공용 1: 제3정규형의 조건으로 옳은 것은?",
+      "choices": [
+        "이행적 종속 없음",
+        "부분 종속 있음",
+        "원자값 아님"
+      ],
+      "answer": 0,
+      "explanation": "3NF는 이행적 함수 종속을 제거한 형태다.",
+      "difficulty": "easy"
+    },
+    {
+      "subject": "데이터베이스",
+      "type": "multiple_choice",
+      "question": "E2E 공용 2: 기본키의 성질로 옳은 것은?",
+      "choices": [
+        "널 값을 허용한다",
+        "유일성을 갖는다",
+        "중복을 허용한다"
+      ],
+      "answer": 1,
+      "explanation": "기본키는 유일해야 한다.",
+      "difficulty": "medium"
+    },
+    {
+      "subject": "데이터베이스",
+      "type": "multiple_choice",
+      "question": "E2E 공용 3: 정규화의 목적은?",
+      "choices": [
+        "중복 최소화",
+        "테이블 삭제",
+        "인덱스 제거"
+      ],
+      "answer": 0,
+      "explanation": "정규화는 이상 현상과 중복을 줄인다.",
+      "difficulty": "medium"
+    },
+    {
+      "subject": "운영체제",
+      "type": "multiple_choice",
+      "question": "E2E 공용 4: 교착 상태의 필요 조건이 아닌 것은?",
+      "choices": [
+        "상호 배제",
+        "점유와 대기",
+        "선점 허용"
+      ],
+      "answer": 2,
+      "explanation": "교착 상태의 조건에 선점 허용은 들어가지 않는다.",
+      "difficulty": "hard"
+    },
+    {
+      "subject": "운영체제",
+      "type": "multiple_choice",
+      "question": "E2E 공용 5: 프로세스 상태 중 입출력 완료를 기다리는 상태는?",
+      "choices": [
+        "준비",
+        "실행",
+        "대기"
+      ],
+      "answer": 2,
+      "explanation": "입출력을 기다리는 상태는 대기 상태다.",
+      "difficulty": "easy"
+    }
+  ]
+}

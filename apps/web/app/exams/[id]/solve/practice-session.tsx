@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { answerLabel } from '@/lib/format';
+import { ReportDialog } from '@/app/_components/report-dialog';
 import type { AnswerResult, AttemptDetailResult, Selected } from '@/lib/types';
 
 interface Props {
@@ -132,6 +133,11 @@ export function PracticeSession({ examId, data, wrong }: Props) {
         <h1 data-testid="question-text" className="whitespace-pre-line text-lg font-semibold leading-relaxed">
           {q.question}
         </h1>
+        {q.source === 'shared' && (
+          <div className="-mt-3 flex justify-end">
+            <ReportDialog questionId={q.id} />
+          </div>
+        )}
 
         {q.type === 'multiple_choice' ? (
           <div role="group" aria-label="보기" className="grid gap-2">

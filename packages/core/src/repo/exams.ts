@@ -9,6 +9,7 @@ interface ExamRow {
   subjects: string;
   time_limit_min: number;
   pass_score: number;
+  cert_id: number | null;
   created_at: string;
 }
 
@@ -20,6 +21,7 @@ function toExam(r: ExamRow): Exam {
     subjects: JSON.parse(r.subjects) as string[],
     timeLimitMin: r.time_limit_min,
     passScore: r.pass_score,
+    certId: r.cert_id,
     createdAt: r.created_at,
   };
 }

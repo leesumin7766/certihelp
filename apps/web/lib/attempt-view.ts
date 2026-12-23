@@ -5,6 +5,7 @@ import type { PublicQuestion, RecordedAnswer, Selected } from './types';
 export function toPublic(q: Question): PublicQuestion {
   return {
     id: q.id,
+    source: q.source,
     subject: q.subject,
     type: q.type,
     question: q.question,

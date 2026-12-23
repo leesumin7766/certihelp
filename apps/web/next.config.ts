@@ -8,6 +8,9 @@ const nextConfig: NextConfig = {
   // Next.js would otherwise generate AGENTS.md files, which this repo does not want.
   agentRules: false,
   experimental: { agentUpgrade: false },
+  // The default question sets are read at request time from packages/core/seed (lib/seed.ts), so they are not part of
+  // the module graph. Ask the file tracer to deploy them with the server functions (Vercel).
+  outputFileTracingIncludes: { '/**': ['../../packages/core/seed/*.json'] },
 };
 
 export default nextConfig;

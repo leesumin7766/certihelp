@@ -18,7 +18,7 @@ test.describe('TC-MANAGE-01 edit exam fields', () => {
     await expect(page.getByRole('heading', { level: 1, name: newName })).toBeVisible();
     await expect(page.getByText('과목 데이터베이스, 운영체제 · 제한시간 45분 · 합격 75점')).toBeVisible();
 
-    await page.goto('/');
+    await page.goto('/study');
     await expect(page.getByTestId('exam-card').filter({ hasText: newName })).toContainText('제한시간 45분');
   });
 });

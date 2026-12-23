@@ -9,8 +9,9 @@ test.describe('TC-AUTH-01', () => {
   test('signed-out visitors are sent to /sign-in, sign-up lands on /, and sign-out protects pages again', async ({
     page,
   }) => {
-    await page.goto('/');
-    await expect(page).toHaveURL(/\/sign-in\?next=%2F$/);
+    // The dashboard (/) is public; a protected page (/study) still sends the visitor to sign-in.
+    await page.goto('/study');
+    await expect(page).toHaveURL(/\/sign-in\?next=%2Fstudy$/);
 
     await page.goto('/sign-up');
     await page.getByLabel('이름', { exact: true }).fill('가입 테스트');

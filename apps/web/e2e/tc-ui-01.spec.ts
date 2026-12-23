@@ -4,9 +4,9 @@ import { E2E_ADMIN, E2E_ADMIN_STORAGE_STATE, E2E_USER } from './paths';
 test.describe('TC-UI-01 as an admin', () => {
   test.use({ storageState: E2E_ADMIN_STORAGE_STATE, extraHTTPHeaders: { 'x-forwarded-for': '10.0.7.1' } });
 
-  test('the nav has exactly one 관리 페이지 link and shows the admin email under the name', async ({ page }) => {
+  test('the nav has exactly one 관리 link and shows the admin email under the name', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByRole('link', { name: '관리 페이지', exact: true })).toHaveCount(1);
+    await expect(page.getByRole('link', { name: '관리', exact: true })).toHaveCount(1);
     await expect(page.getByTestId('current-user')).toHaveText(E2E_ADMIN.name);
     await expect(page.getByTestId('current-user').locator('xpath=..')).toContainText(E2E_ADMIN.email);
   });
@@ -49,9 +49,9 @@ test.describe('TC-UI-01 as an admin', () => {
 test.describe('TC-UI-01 as a normal user', () => {
   test.use({ extraHTTPHeaders: { 'x-forwarded-for': '10.0.7.2' } });
 
-  test('a normal user sees no 관리 페이지 link', async ({ page }: { page: Page }) => {
+  test('a normal user sees no 관리 link', async ({ page }: { page: Page }) => {
     await page.goto('/');
-    await expect(page.getByRole('link', { name: '관리 페이지', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: '관리', exact: true })).toHaveCount(0);
     await expect(page.getByTestId('current-user')).toHaveText(E2E_USER.name);
   });
 });

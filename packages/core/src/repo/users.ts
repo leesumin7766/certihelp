@@ -181,7 +181,7 @@ export async function promoteIfListed(db: Db, userId: string, adminEmails: reado
 
 /**
  * Deletes every row of the user's data: exams and everything under them (materials, chunks, FTS index rows,
- * questions, attempts, answers, summaries) and the OAuth rows (clients, tokens, consents) of the user. Also the
+ * questions, attempts, answers, summaries), the user's question reports (shared questions stay, their reviewer mark is cleared) and the OAuth rows (clients, tokens, consents) of the user. Also the
  * verification rows for the user's email, and the sessions that the user started by impersonation.
  *
  * It does NOT delete the Better Auth `user`, `session` and `account` rows: Better Auth's removeUser does that, so
@@ -205,6 +205,13 @@ export async function deleteUserData(db: Db, userId: string): Promise<void> {
       [`DELETE FROM attempts WHERE exam_id IN (${ownedExams})`, [userId]],
       [`DELETE FROM questions WHERE exam_id IN (${ownedExams})`, [userId]],
       [`DELETE FROM summaries WHERE exam_id IN (${ownedExams})`, [userId]],
+      // Shared bank questions are not the user's to delete: they stay, and only the reviewer mark is cleared.
+      [`DELETE FROM question_reports WHERE user_id = ?`, [userId]],
+      [`UPDATE question_reports SET resolved_by = NULL WHERE resolved_by = ?`, [userId]],
+      [`UPDATE questions SET reviewed_by = NULL WHERE reviewed_by = ?`, [userId]],
+      [`DELETE FROM user_goals WHERE user_id = ?`, [userId]],
+      [`DELETE FROM user_favorites WHERE user_id = ?`, [userId]],
+      [`DELETE FROM user_calendar_tokens WHERE user_id = ?`, [userId]],
       [`DELETE FROM exams WHERE user_id = ?`, [userId]],
       [`DELETE FROM "oauthAccessToken" WHERE "userId" = ? OR "clientId" IN (${ownedClients})`, [userId, userId]],
       [`DELETE FROM "oauthRefreshToken" WHERE "userId" = ? OR "clientId" IN (${ownedClients})`, [userId, userId]],

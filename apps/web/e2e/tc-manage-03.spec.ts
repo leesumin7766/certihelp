@@ -16,7 +16,7 @@ test.describe('TC-MANAGE-03 delete an exam', () => {
     await expect(confirm).toBeEnabled();
     await confirm.click();
 
-    await expect(page).toHaveURL('/');
+    await expect(page).toHaveURL('/study');
     await expect(page.getByTestId('exam-card').filter({ hasText: name })).toHaveCount(0);
     const res = await page.goto(`/exams/${exam.id}`);
     expect(res?.status()).toBe(404);

@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { CalendarDays } from 'lucide-react';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { type FormEvent, useState } from 'react';
 import { authClient } from '@/lib/auth-client';
@@ -65,14 +66,20 @@ export function AuthForm({
   }
 
   return (
-    <div className="mx-auto max-w-sm space-y-6">
-      <h1 className="text-2xl font-bold">{isSignUp ? '회원가입' : '로그인'}</h1>
+    <div className="mx-auto max-w-sm space-y-6 pt-2 md:pt-8">
+      <div className="flex flex-col items-center gap-3 text-center">
+        <span className="flex h-11 w-11 items-center justify-center rounded-[12px] bg-indigo-600 text-white shadow-sm" aria-hidden="true">
+          <CalendarDays className="h-5 w-5" strokeWidth={2.2} />
+        </span>
+        <h1 className="t-page text-slate-900">{isSignUp ? '회원가입' : '로그인'}</h1>
+        <p className="t-meta">{isSignUp ? 'CertiHelp에서 목표 시험과 D-day를 관리하세요.' : '계정으로 로그인하고 학습을 이어가세요.'}</p>
+      </div>
       {googleError && (
         <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" data-testid="google-error">
           {googleError}
         </p>
       )}
-      <div className="space-y-4 rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
+      <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
         <GoogleSignInSection enabled={googleEnabled} callbackURL={next} errorCallbackURL={thisPage} />
         <form onSubmit={onSubmit} className="space-y-4">
           {isSignUp && (
@@ -82,7 +89,7 @@ export function AuthForm({
                 name="name"
                 required
                 autoComplete="name"
-                className="w-full rounded-md border border-slate-300 px-3 py-2"
+                className="h-11 w-full rounded-[10px] border border-slate-300 bg-white px-3 text-[15px] focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
               />
             </label>
           )}
@@ -93,7 +100,7 @@ export function AuthForm({
               type="email"
               required
               autoComplete="email"
-              className="w-full rounded-md border border-slate-300 px-3 py-2"
+              className="h-11 w-full rounded-[10px] border border-slate-300 bg-white px-3 text-[15px] focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
             />
           </label>
           <label className="block space-y-1 text-sm">
@@ -104,7 +111,7 @@ export function AuthForm({
               required
               minLength={8}
               autoComplete={isSignUp ? 'new-password' : 'current-password'}
-              className="w-full rounded-md border border-slate-300 px-3 py-2"
+              className="h-11 w-full rounded-[10px] border border-slate-300 bg-white px-3 text-[15px] focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
             />
           </label>
           {error && (
@@ -115,7 +122,7 @@ export function AuthForm({
           <button
             type="submit"
             disabled={pending}
-            className="w-full rounded-md bg-indigo-600 px-4 py-2 font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
+            className="h-11 w-full rounded-[10px] bg-indigo-600 font-medium text-white shadow-sm hover:bg-indigo-700 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2"
           >
             {isSignUp ? '가입하기' : '로그인'}
           </button>

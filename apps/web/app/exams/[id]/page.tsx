@@ -1,13 +1,30 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { countBySubject, getExam, getSubjectStats, listAttempts, listQuestions } from '@certihelp/core';
+import {
+  bankTotals,
+  buildMockPlan,
+  countBySubject,
+  effectivePassRule,
+  getAttemptResult,
+  getExam,
+  getSubjectStats,
+  listAttempts,
+  dailySetDoneOn,
+  listQuestions,
+  reviewQueue,
+  shortSubjects,
+  todayInSeoul,
+  weakestSubject,
+} from '@certihelp/core';
 import { getDb } from '@/lib/db';
-import { formatDateTime, formatPercent, MODE_LABEL } from '@/lib/format';
+import { formatDateTime, formatPercent, MODE_LABEL, topicParticle } from '@/lib/format';
+import { ruleShort, verdictOf } from '@/lib/pass-view';
 import { parseId } from '@/lib/http';
 import { ExamManage } from './exam-manage';
 import { GeneratePanel } from './generate-panel';
 import { ImportForm } from './import-form';
 import { QuestionManageList } from './question-manage';
+import { PracticeLauncher } from './practice-launcher';
 import { requireUser } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
@@ -39,17 +56,52 @@ export default async function ExamDashboardPage({ params }: { params: Promise<{ 
   const examId = parseId((await params).id);
   const db = await getDb();
   const exam = examId === null ? null : await getExam(db, userId, examId);
+  const passRule = exam ? (await effectivePassRule(db, exam.id)).rule : null;
   if (!exam || examId === null) notFound();
 
-  const stats = await getSubjectStats(db, userId, examId);
-  const questionCount = (await countBySubject(db, userId, examId)).reduce((sum, r) => sum + r.count, 0);
+  // Subjects in the study space's own order (the certification's order), then any others alphabetically.
+  const subjectRank = (name: string) => {
+    const i = exam.subjects.indexOf(name);
+    return i === -1 ? exam.subjects.length : i;
+  };
+  const bySubjectOrder = <T extends { subject: string }>(rows: T[]) =>
+    [...rows].sort((a, b) => subjectRank(a.subject) - subjectRank(b.subject) || a.subject.localeCompare(b.subject));
+  const stats = bySubjectOrder(await getSubjectStats(db, userId, examId));
+  const totals = await bankTotals(db, userId, examId);
+  const subjectCounts = bySubjectOrder(await countBySubject(db, userId, examId));
+  const weak = await weakestSubject(db, userId, examId);
+  const dailyDone = await dailySetDoneOn(db, userId, examId, todayInSeoul());
   const attempts = await listAttempts(db, userId, examId, 10);
+  // Finished attempts carry their verdict: stored when they finished, judged now for older ones.
+  const verdicts = new Map(
+    await Promise.all(
+      attempts
+        .filter((a) => a.finishedAt !== null && !a.abandoned && a.score !== null)
+        .map(async (a) => {
+          const r = (await getAttemptResult(db, userId, a.id))!;
+          return [a.id, r.judgement ? verdictOf(r.judgement, r.rule) : null] as const;
+        }),
+    ),
+  );
   const questions = await listQuestions(db, userId, examId, { limit: 500 });
+  const empty = totals.total === 0;
+  const subjectNames = subjectCounts.map((s) => s.subject);
+
+  // Real-format mock plans: the numbers on the buttons and the 문제 부족 notes come from the same plan the start uses.
+  const fullPlan = await buildMockPlan(db, userId, examId, 'full');
+  const quickPlan = await buildMockPlan(db, userId, examId, 'quick');
+  const mockShortage = shortSubjects(fullPlan);
+  const mockButtons = [
+    { kind: 'full' as const, label: '실전 모의고사', plan: fullPlan, testId: 'mock-full' },
+    { kind: 'quick' as const, label: '빠른 모의고사', plan: quickPlan, testId: 'mock-quick' },
+  ];
+
+  // Spaced review: questions whose review is due today or earlier (docs/UX-REVIEW-2026-12.md #9).
+  const today = todayInSeoul();
+  const reviewCount = (await reviewQueue(db, userId, examId, today)).length;
 
   const modes = [
-    { href: `/exams/${examId}/solve?mode=practice`, label: '연습 모드', desc: '한 문제씩 풀고 바로 정답 확인', primary: true },
-    { href: `/exams/${examId}/solve?mode=mock`, label: '모의고사', desc: 'CBT 형식, 타이머와 일괄 채점' },
-    { href: `/exams/${examId}/wrong`, label: '오답노트', desc: '틀린 문제만 다시 풀기' },
+    { href: `/exams/${examId}/wrong`, label: '오답노트', desc: '틀린 문제만 다시 풀기', badge: reviewCount > 0 ? `복습할 문제 ${reviewCount}개` : null },
     { href: `/exams/${examId}/summaries`, label: '요약본', desc: '요약본 목록' },
   ];
 
@@ -58,8 +110,8 @@ export default async function ExamDashboardPage({ params }: { params: Promise<{ 
       <section aria-labelledby="exam-title" className="space-y-4">
         <div>
           <p className="text-sm text-slate-500">
-            <Link href="/" className="hover:underline">
-              시험 목록
+            <Link href="/study" className="hover:underline">
+              내 학습 공간
             </Link>{' '}
             / 대시보드
           </p>
@@ -67,14 +119,29 @@ export default async function ExamDashboardPage({ params }: { params: Promise<{ 
             {exam.name}
           </h1>
           <p className="mt-2 text-sm text-slate-600">
-            과목 {exam.subjects.length > 0 ? exam.subjects.join(', ') : '미지정'} · 제한시간 {exam.timeLimitMin}분 · 합격{' '}
-            {exam.passScore}점 · 문제{' '}
+            과목 {exam.subjects.length > 0 ? exam.subjects.join(', ') : '미지정'} · 제한시간 {exam.timeLimitMin}분 ·{' '}
+            {passRule ? ruleShort(passRule) : `합격 ${exam.passScore}점`}
+          </p>
+          <p className="mt-2 text-sm text-slate-700" data-testid="bank-summary">
+            문제{' '}
             <span data-testid="question-count" className="font-semibold text-slate-900">
-              {questionCount}
+              {totals.total}
             </span>
-            개
+            개{' '}
+            <span className="text-slate-500">
+              (공용{' '}
+              <span data-testid="bank-shared-count" className="font-medium text-slate-800">
+                {totals.shared}
+              </span>{' '}
+              · 내 문제{' '}
+              <span data-testid="bank-personal-count" className="font-medium text-slate-800">
+                {totals.personal}
+              </span>
+              )
+            </span>
           </p>
         </div>
+
         <ExamManage
           exam={{
             id: exam.id,
@@ -84,22 +151,80 @@ export default async function ExamDashboardPage({ params }: { params: Promise<{ 
             passScore: exam.passScore,
           }}
         />
-        <div className="grid gap-3 sm:grid-cols-4">
+
+        {empty && (
+          <div data-testid="empty-bank" className="rounded-lg border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950">
+            <p className="font-semibold">
+              {exam.certId !== null ? '이 자격증의 공용 문제를 준비 중입니다' : '아직 풀 수 있는 문제가 없습니다'}
+            </p>
+            <p className="mt-1 text-amber-900">
+              {exam.certId !== null
+                ? '운영자가 문제를 검수해 공개하면 이 학습 공간에서 바로 연습할 수 있습니다. 그 전에는 아래 "문제 직접 추가 (고급)"에서 문제를 넣을 수 있습니다.'
+                : '아래 "문제 직접 추가 (고급)"에서 문제를 가져오거나 AI로 만들 수 있습니다.'}
+            </p>
+          </div>
+        )}
+
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="rounded-lg border border-indigo-600 bg-indigo-600 p-4 text-white">
+            <span className="block font-semibold">연습</span>
+            <span className="mt-1 block text-xs text-indigo-100">한 문제씩 풀고 바로 정답 확인</span>
+            <div className="mt-3">
+              <PracticeLauncher examId={examId} subjects={subjectNames} weakSubject={weak} dailyDone={dailyDone} />
+            </div>
+          </div>
+          <div className="rounded-lg border border-slate-200 bg-white p-4" data-testid="mock-card">
+            <span className="block font-semibold">모의고사</span>
+            <span className="mt-1 block text-xs text-slate-500">CBT 형식, 타이머와 일괄 채점</span>
+            <div className="mt-3 flex flex-col gap-2">
+              {mockButtons.map((b) =>
+                b.plan.questionIds.length === 0 ? (
+                  <span key={b.kind} className="rounded-md border border-dashed border-slate-300 px-3 py-2 text-sm text-slate-400">
+                    {b.label} (문제 없음)
+                  </span>
+                ) : (
+                  <Link
+                    key={b.kind}
+                    href={`/exams/${examId}/solve?mode=mock&kind=${b.kind}`}
+                    data-testid={b.testId}
+                    className="rounded-md border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm font-medium text-indigo-800 hover:bg-indigo-100"
+                  >
+                    {b.label} ({b.plan.questionIds.length}문항 · {b.plan.timeLimitMin}분)
+                  </Link>
+                ),
+              )}
+            </div>
+          </div>
           {modes.map((m) => (
             <Link
               key={m.label}
               href={m.href}
-              className={`rounded-lg border p-4 transition hover:shadow ${
-                m.primary
-                  ? 'border-indigo-600 bg-indigo-600 text-white hover:bg-indigo-700'
-                  : 'border-slate-200 bg-white hover:border-indigo-300'
-              }`}
+              className="rounded-lg border border-slate-200 bg-white p-4 transition hover:border-indigo-300 hover:shadow"
             >
-              <span className="block font-semibold">{m.label}</span>
-              <span className={`mt-1 block text-xs ${m.primary ? 'text-indigo-100' : 'text-slate-500'}`}>{m.desc}</span>
+              <span className="flex flex-wrap items-center gap-2 font-semibold">
+                {m.label}
+                {m.badge && (
+                  <span data-testid="review-badge" className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">
+                    {m.badge}
+                  </span>
+                )}
+              </span>
+              <span className="mt-1 block text-xs text-slate-500">{m.desc}</span>
             </Link>
           ))}
         </div>
+        {mockShortage.length > 0 && (
+          <div data-testid="mock-shortage" className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+            <p className="font-semibold">모의고사 문제가 부족해 일부 과목이 덜 출제됩니다</p>
+            <ul className="mt-2 grid gap-1 sm:grid-cols-2">
+              {mockShortage.map((p) => (
+                <li key={p.subject}>
+                  {p.subject}{topicParticle(p.subject)} {p.wanted}문항 중 {p.picked}문항만 출제됩니다 (문제 부족)
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </section>
 
       <section aria-labelledby="stats-heading" className="space-y-3">
@@ -107,32 +232,34 @@ export default async function ExamDashboardPage({ params }: { params: Promise<{ 
           과목별 현황
         </h2>
         {stats.length === 0 ? (
-          <p className="text-sm text-slate-600">문제가 없습니다. 아래에서 문제를 가져오세요.</p>
+          <p className="text-sm text-slate-600">아직 과목별 문제가 없습니다.</p>
         ) : (
-          <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-            <table className="min-w-full divide-y divide-slate-200 text-sm">
+          <div className="relative overflow-x-auto rounded-lg border border-slate-200 bg-white">
+            <table className="min-w-full divide-y divide-slate-200 text-xs sm:text-sm">
               <thead className="bg-slate-50 text-left text-slate-600">
                 <tr>
-                  <th scope="col" className="px-4 py-2 font-medium">과목</th>
-                  <th scope="col" className="px-4 py-2 text-right font-medium">문제 수</th>
-                  <th scope="col" className="px-4 py-2 text-right font-medium">푼 문제 수</th>
-                  <th scope="col" className="px-4 py-2 text-right font-medium">정답률</th>
-                  <th scope="col" className="px-4 py-2 text-right font-medium"><span className="sr-only">바로가기</span></th>
+                  <th scope="col" className="whitespace-nowrap px-2 py-2 font-medium sm:px-4">과목</th>
+                  <th scope="col" className="whitespace-nowrap px-2 py-2 text-right font-medium sm:px-4">문제 수</th>
+                  <th scope="col" className="whitespace-nowrap px-2 py-2 text-right font-medium sm:px-4">푼 문제 수</th>
+                  <th scope="col" className="whitespace-nowrap px-2 py-2 text-right font-medium sm:px-4">정답률</th>
+                  <th scope="col" className="px-2 py-2 text-right font-medium sm:px-4"><span className="sr-only">바로가기</span></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {stats.map((s) => (
                   <tr key={s.subject} data-testid="subject-row">
-                    <th scope="row" className="px-4 py-2 text-left font-medium">{s.subject}</th>
-                    <td className="px-4 py-2 text-right tabular-nums" data-testid="subject-question-count">{s.questionCount}</td>
-                    <td className="px-4 py-2 text-right tabular-nums" data-testid="subject-answered-count">{s.answeredCount}</td>
-                    <td className="px-4 py-2 text-right tabular-nums" data-testid="subject-correct-rate">{formatPercent(s.correctRate)}</td>
-                    <td className="px-4 py-2 text-right">
+                    <th scope="row" className="whitespace-nowrap px-2 py-2 text-left font-medium sm:px-4">{s.subject}</th>
+                    <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums sm:px-4" data-testid="subject-question-count">{s.questionCount}</td>
+                    <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums sm:px-4" data-testid="subject-answered-count">{s.answeredCount}</td>
+                    <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums sm:px-4" data-testid="subject-correct-rate">{formatPercent(s.correctRate)}</td>
+                    <td className="px-2 py-2 text-right sm:px-4">
                       <Link
                         href={`/exams/${examId}/solve?mode=practice&subject=${encodeURIComponent(s.subject)}`}
-                        className="text-indigo-600 hover:underline"
+                        aria-label={`${s.subject} 이 과목 연습`}
+                        className="whitespace-nowrap text-indigo-600 hover:underline"
                       >
-                        이 과목 연습
+                        <span className="sm:hidden">연습</span>
+                        <span className="hidden sm:inline">이 과목 연습</span>
                       </Link>
                     </td>
                   </tr>
@@ -165,7 +292,19 @@ export default async function ExamDashboardPage({ params }: { params: Promise<{ 
                     이어서 풀기
                   </Link>
                 ) : (
-                  <span className="text-slate-600">{`${a.score}점 (${a.correct}/${a.total})`}</span>
+                  <span className="flex items-center gap-2 text-slate-600">
+                    {`${a.score}점 (${a.correct}/${a.total})`}
+                    {verdicts.get(a.id) && (
+                      <span
+                        data-testid="recent-verdict"
+                        className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                          verdicts.get(a.id)!.tone === 'pass' ? 'bg-emerald-600 text-white' : 'bg-red-600 text-white'
+                        }`}
+                      >
+                        {verdicts.get(a.id)!.label}
+                      </span>
+                    )}
+                  </span>
                 )}
               </li>
             ))}
@@ -173,45 +312,12 @@ export default async function ExamDashboardPage({ params }: { params: Promise<{ 
         )}
       </section>
 
-      <section aria-labelledby="import-heading" className="space-y-3">
-        <h2 id="import-heading" className="text-lg font-semibold">
-          문제 가져오기 (JSON)
-        </h2>
-        <p className="text-sm text-slate-600">
-          보통은 Claude 등 AI에 MCP 도구(<code className="rounded bg-slate-100 px-1">save_questions</code>)로 문제를 만들게 합니다. 직접 만든
-          JSON을 붙여넣을 때는 아래 형식을 따르세요. 배열 또는 <code className="rounded bg-slate-100 px-1">{'{"questions": [...]}'}</code>
-          를 받습니다.
-        </p>
-        <details className="rounded-lg border border-slate-200 bg-white p-4 text-sm">
-          <summary className="cursor-pointer font-medium text-slate-700">예시 형식 보기</summary>
-          <pre className="mt-3 overflow-x-auto rounded bg-slate-900 p-3 text-xs leading-relaxed text-slate-100">{SAMPLE_JSON}</pre>
-          <ul className="mt-3 list-disc space-y-1 pl-5 text-slate-600">
-            <li>
-              <code>type</code>: <code>multiple_choice</code>(보기 2~6개, <code>answer</code>는 0부터 시작하는 보기 번호) 또는{' '}
-              <code>short_answer</code>(<code>answer</code>는 문자열)
-            </li>
-            <li>
-              <code>difficulty</code>: <code>easy</code> · <code>medium</code> · <code>hard</code>
-            </li>
-          </ul>
-        </details>
-        <ImportForm examId={examId} />
-      </section>
-
-      <section aria-labelledby="generate-heading" className="space-y-3">
-        <h2 id="generate-heading" className="text-lg font-semibold">
-          AI로 문제 만들기 (BYOK)
-        </h2>
-        <p className="text-sm text-slate-600">본인의 Anthropic API 키로 이 웹에서 바로 문제를 만듭니다. 선택 기능이며, 무료 방식은 MCP 도구를 쓰는 것입니다.</p>
-        <GeneratePanel examId={examId} subjects={exam.subjects} />
-      </section>
-
       <section aria-labelledby="preview-heading" className="space-y-3">
         <h2 id="preview-heading" className="text-lg font-semibold">
           문제 목록 미리보기
         </h2>
         {questions.length === 0 ? (
-          <p className="text-sm text-slate-600">등록된 문제가 없습니다.</p>
+          <p className="text-sm text-slate-600">풀 수 있는 문제가 없습니다.</p>
         ) : (
           <details className="rounded-lg border border-slate-200 bg-white">
             <summary className="cursor-pointer px-4 py-3 text-sm font-medium text-slate-700">
@@ -227,11 +333,62 @@ export default async function ExamDashboardPage({ params }: { params: Promise<{ 
                 answer: q.answer,
                 explanation: q.explanation,
                 difficulty: q.difficulty,
+                source: q.source,
               }))}
             />
           </details>
         )}
       </section>
+
+      <details data-testid="advanced-section" open={empty} className="group rounded-lg border border-slate-200 bg-white">
+        <summary className="cursor-pointer select-none px-5 py-4 text-base font-semibold text-slate-800">
+          문제 직접 추가 (고급)
+          <span className="ml-2 text-sm font-normal text-slate-500">JSON 가져오기 · AI 연결(MCP) · 내 API 키</span>
+        </summary>
+        <div className="space-y-8 border-t border-slate-200 px-5 pb-6 pt-5">
+          <section aria-labelledby="import-heading" className="space-y-3">
+            <h2 id="import-heading" className="text-lg font-semibold">
+              문제 가져오기 (JSON)
+            </h2>
+            <p className="text-sm text-slate-600">
+              직접 만든 JSON을 붙여넣을 때는 아래 형식을 따르세요. 배열 또는 <code className="rounded bg-slate-100 px-1">{'{"questions": [...]}'}</code>
+              를 받습니다.
+            </p>
+            <details className="rounded-lg border border-slate-200 bg-white p-4 text-sm">
+              <summary className="cursor-pointer font-medium text-slate-700">예시 형식 보기</summary>
+              <pre className="mt-3 overflow-x-auto rounded bg-slate-900 p-3 text-xs leading-relaxed text-slate-100">{SAMPLE_JSON}</pre>
+              <ul className="mt-3 list-disc space-y-1 pl-5 text-slate-600">
+                <li>
+                  <code>type</code>: <code>multiple_choice</code>(보기 2~6개, <code>answer</code>는 0부터 시작하는 보기 번호) 또는{' '}
+                  <code>short_answer</code>(<code>answer</code>는 문자열)
+                </li>
+                <li>
+                  <code>difficulty</code>: <code>easy</code> · <code>medium</code> · <code>hard</code>
+                </li>
+              </ul>
+            </details>
+            <ImportForm examId={examId} />
+          </section>
+
+          <section aria-labelledby="mcp-heading" className="space-y-3">
+            <h2 id="mcp-heading" className="text-lg font-semibold">
+              AI 연결(MCP)로 만들기
+            </h2>
+            <p className="text-sm text-slate-600">
+              Claude 등 AI 앱에 MCP 도구(<code className="rounded bg-slate-100 px-1">save_questions</code>)를 연결하면 AI가 자료로 문제를 만들어 이 학습 공간에 저장합니다.
+              자세한 연결 방법은 <Link href="/guide#mcp" className="text-indigo-700 hover:underline">사용 안내</Link>를 보세요.
+            </p>
+          </section>
+
+          <section aria-labelledby="generate-heading" className="space-y-3">
+            <h2 id="generate-heading" className="text-lg font-semibold">
+              AI로 문제 만들기 (BYOK)
+            </h2>
+            <p className="text-sm text-slate-600">본인의 Anthropic API 키로 이 웹에서 바로 문제를 만듭니다. 선택 기능입니다.</p>
+            <GeneratePanel examId={examId} subjects={exam.subjects} />
+          </section>
+        </div>
+      </details>
     </div>
   );
 }

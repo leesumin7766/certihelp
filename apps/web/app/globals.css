@@ -1,10 +1,48 @@
+@import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 @import "tailwindcss";
 @plugin "@tailwindcss/typography";
+
+/* Design tokens. Brand colour is indigo-600; semantic event colours live in lib/event-style.ts. */
+@theme {
+  --color-canvas: #f6f7f9;
+  --font-sans: Pretendard, "Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
 
 @layer base {
   html {
     font-family: Pretendard, "Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, -apple-system, "Segoe UI", sans-serif;
   }
+  /* The bottom tab bar on phones sits over the content, so the page keeps room for it. */
+  body {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+
+/* Type scale: page title 24/28 bold, section title 17 semibold, body 15, meta 13 slate-500. */
+@utility t-page {
+  font-size: 24px;
+  line-height: 28px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+@utility t-section {
+  font-size: 17px;
+  line-height: 24px;
+  font-weight: 600;
+}
+@utility t-body {
+  font-size: 15px;
+  line-height: 22px;
+}
+@utility t-meta {
+  font-size: 13px;
+  line-height: 18px;
+  color: #64748b;
+}
+/* Numbers (D-day, counts): tabular and bold. */
+@utility t-num {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
 }
 
 /* Print (PDF) output for summaries. The browser's "Save as PDF" uses these rules. */

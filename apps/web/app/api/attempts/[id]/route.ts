@@ -28,7 +28,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     attemptId: attempt.id,
     mode: attempt.mode,
     startedAt: attempt.startedAt,
-    exam: { name: exam.name, timeLimitMin: exam.timeLimitMin },
+    exam: { name: exam.name, timeLimitMin: attempt.timeLimitMin ?? exam.timeLimitMin },
     questions: (await getAttemptQuestions(db, userId, attemptId)).map(toPublic),
     answers: toRecorded(attempt.mode, attempt.answers),
   };

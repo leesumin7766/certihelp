@@ -1,8 +1,10 @@
-import { getLoginMethods } from '@certihelp/core';
+import { ensureCalendarToken, getLoginMethods } from '@certihelp/core';
 import { getDb } from '@/lib/db';
 import { isGoogleConfigured } from '@/lib/google';
+import { publicOriginFrom } from '@/lib/origin';
 import { requireUser } from '@/lib/session';
 import { AccountSection } from './account-section';
+import { CalendarSection } from './calendar-section';
 import { SettingsForm } from './settings-form';
 
 export const dynamic = 'force-dynamic';
@@ -11,12 +13,14 @@ export const metadata = { title: '설정 · CertiHelp' };
 
 export default async function SettingsPage() {
   const user = await requireUser();
-  const methods = await getLoginMethods(await getDb(), user.id);
+  const db = await getDb();
+  const methods = await getLoginMethods(db, user.id);
+  const calendarToken = await ensureCalendarToken(db, user.id);
   return (
-    <div className="mx-auto max-w-2xl space-y-10">
+    <div className="mx-auto max-w-2xl space-y-8">
       <div>
-        <h1 className="text-2xl font-bold">설정</h1>
-        <p className="mt-2 text-sm text-slate-600">
+        <h1 className="t-page text-slate-900">설정</h1>
+        <p className="t-body mt-2 text-slate-600">
           본인의 Anthropic API 키를 넣으면 웹에서 바로 AI로 문제를 만들 수 있습니다 (BYOK: Bring Your Own Key).
         </p>
       </div>
@@ -28,8 +32,10 @@ export default async function SettingsPage() {
         googleLinked={methods.google}
       />
 
-      <section aria-labelledby="byok-info" className="space-y-2 rounded-lg border border-slate-200 bg-white p-5 text-sm text-slate-700">
-        <h2 id="byok-info" className="font-semibold text-slate-900">
+      <CalendarSection origin={publicOriginFrom(process.env)} initialToken={calendarToken} />
+
+      <section aria-labelledby="byok-info" className="t-body space-y-2 rounded-2xl border border-slate-200 bg-white p-5 text-slate-700">
+        <h2 id="byok-info" className="t-section text-slate-900">
           알아두세요
         </h2>
         <ul className="list-disc space-y-1 pl-5">

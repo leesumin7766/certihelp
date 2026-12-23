@@ -64,8 +64,9 @@ certihelp/
 | `exams` | id, user_id(소유자), name(예: 정보처리기사 필기), description, subjects(JSON 배열), time_limit_min, pass_score |
 | `user`, `session`, `account`, `verification` | Better Auth 계정·세션 테이블 (마이그레이션 v3). 다른 테이블은 exam_id를 통해 소유자가 정해짐 |
 | `materials` | id, exam_id, title, content(텍스트), created_at — 검색용 FTS5 테이블 `materials_fts`(청크 단위) |
-| `questions` | id, exam_id, subject, type, question, choices(JSON), answer, explanation, difficulty, source_ref, created_by(mcp/api/import), created_at |
-| `attempts` | id, exam_id, mode(practice/mock), started_at, finished_at, score, total |
+| `questions` | id, exam_id(개인 문제: 학습 공간 id, 공용 문제: NULL), subject, type, question, choices(JSON), answer, explanation, difficulty, source_ref, created_by(mcp/api/import), created_at, **scope**(personal/shared), **cert_id**(공용 문제의 자격증), **status**(draft/published/hidden, 공용 문제), reviewed_by, reviewed_at, seed_key(기본 세트 가져오기 중복 방지) |
+| `question_reports` | id, question_id, user_id, reason(wrong_answer/typo/unclear/other), comment, created_at, resolved_at, resolved_by. 열린 신고는 사용자당 문제 하나 |
+| `attempts` | id, exam_id, mode(practice/mock), started_at, finished_at, score, total, kind(daily/full/quick, NULL), time_limit_min(NULL) |
 | `attempt_answers` | attempt_id, question_id, selected, is_correct |
 | `summaries` | id, exam_id, title, markdown, created_at |
 
@@ -153,8 +154,12 @@ claude mcp add certihelp -- node apps/mcp/dist/index.js
 
 | 경로 | 기능 |
 |---|---|
-| `/` | 시험 목록, 시험 등록 |
-| `/exams/[id]` | 시험 대시보드: 과목별 문제 수, 정답률, 최근 응시 기록, 문제 JSON 가져오기. 소유자는 시험 정보를 수정하거나 시험을 삭제(이름 입력 확인)하고, 문제 목록에서 문제를 수정·삭제 |
+| `/` | **대시보드** (로그인 불필요): 지금 접수 중인 시험, 곧 접수 시작하는 시험, 내 시험 D-day, 내 학습 통계, 이용 3단계, 기능 바로가기. 로그인하면 개인 섹션이 채워짐 |
+| `/schedules` | 시험 일정 (로그인 불필요): 접수 상태·자격증 필터, 표(PC) / 카드(모바일), 출처 링크와 최종 확인일 |
+| `/certs/[slug]` | 자격증 상세 (로그인 불필요): 시험 정보, 과목 구성, 합격 기준, 다가오는 회차, **이 시험 준비하기** (목표 시험 + 학습 공간 생성) |
+| `/guide` | 사용 안내 (로그인 불필요): 기능별 사용법, claude.ai·Claude Desktop 연결(MCP 주소 `/api/mcp`), BYOK |
+| `/study` | 내 학습 공간 (로그인 필요): 문제은행 목록과 학습 공간 만들기. 예전 `/exams`는 여기로 이동 |
+| `/exams/[id]` | 학습 공간 대시보드: 문제 수(공용·내 문제), 연습(과목 선택·취약 과목), 모의고사, 오답노트, 과목별 정답률, 최근 응시 기록. 문제가 없으면 "공용 문제를 준비 중" 안내. 맨 아래 **문제 직접 추가 (고급)**(JSON 가져오기, MCP, BYOK). 이전 문구: 시험 대시보드, 문제 JSON 가져오기. 소유자는 시험 정보를 수정하거나 시험을 삭제(이름 입력 확인)하고, 문제 목록에서 문제를 수정·삭제 |
 | `/exams/[id]/solve?mode=practice` | 연습 모드: 한 문제씩 풀고 즉시 정답·해설 확인 |
 | `/exams/[id]/solve?mode=mock` | 모의고사 모드: CBT 형식(타이머, 문항 번호판, 답안 표시, 제출 후 일괄 채점) |
 | `/attempts/[id]` | 채점 결과: 점수, 합격 여부, 문항별 정오와 해설 |
@@ -163,7 +168,7 @@ claude mcp add certihelp -- node apps/mcp/dist/index.js
 | `/sign-in`, `/sign-up` | 이메일·비밀번호 로그인과 회원가입. Google 설정이 있으면 "Google로 계속하기"가 위에 나옴. 모든 화면과 API는 로그인이 필요하며, 시험·응시·문제·요약본은 소유자만 볼 수 있음 |
 | `/consent` | 원격 MCP 연결 허용 화면 (OAuth 동의). 로그인된 사용자만 열림 |
 | `/settings` | 계정: Google 계정 연결(Google 설정이 있을 때), 비밀번호 변경(다른 기기 로그인 해제. Google로만 가입한 계정은 비밀번호가 없어 이 항목 대신 안내), 계정 삭제(비밀번호 확인, Google로만 가입한 계정은 이메일 입력과 최근 로그인으로 확인, 시험·문제·응시 기록 등 모든 데이터 함께 삭제). (선택) BYOK API 키 설정 — 키는 브라우저 localStorage에만 저장, 서버 DB에는 저장하지 않음 |
-| `/admin` | 관리자 전용 (그 외 사용자는 404). 사용자 수·시험 수·문제 수·응시 수 요약과 사용자 목록: 로그인 방식(Google·이메일), 역할 변경(user↔admin), 삭제. 시험 내용은 보이지 않음(개수만). 상단 메뉴 이름은 "관리 페이지" |
+| `/admin` | 관리자 전용 (그 외 사용자는 404). **문제은행** 탭: 자격증별 공용 문제 상태별 수, 기본 문제 세트 가져오기(초안), 필터·다중 선택 공개·숨기기, 문제 수정, 열린 신고 처리. **사용자** 탭: 수·로그인 방식(Google·이메일)·역할 변경(user↔admin)·삭제(시험 내용은 보이지 않고 개수만). **자격증·일정** 탭: 자격증 정보 수정·추가, 회차 일정 추가·수정·삭제 (출처 URL 필수, 저장 시 최종 확인일 기록). 상단 메뉴 이름은 "관리 페이지" |
 
 ## 개발 순서 (로드맵)
 
@@ -179,6 +184,38 @@ claude mcp add certihelp -- node apps/mcp/dist/index.js
 | 6. 권한(admin/user) | Better Auth admin 플러그인. 관리자는 `/admin`에서 사용자 관리. 자기 권한·자기 계정 삭제 불가, 마지막 관리자 보호 | TC-AUTH-04~05, TC-ADMIN-01~03, TC-CORE-12 |
 | 7. 의미 검색 | 임베딩 기반 RAG (현재는 FTS5 키워드 검색) | 이후 진행 |
 | 9. Google 로그인 | Better Auth Google 소셜 로그인(환경 변수가 있을 때만), 암묵적 계정 연결 끔(명시적 연결만), 이메일 인증된 계정에만 ADMIN_EMAILS 적용, /admin 로그인 방식 열 | TC-GOOGLE-01, 02, 04, 05, TC-ADMIN-04~06 (Playwright), TC-GOOGLE-03, TC-GOOGLE-04, TC-ADMIN-09, TC-CORE-13~15 (Vitest). 실제 Google 왕복(로그인 콜백 전체)은 자동 검증 불가, 배포 후 직접 확인 필요 |
+| 10. 대시보드·시험 일정 D1 | 마이그레이션 v7(자격증·회차·목표·sync_runs), IT 자격증 8종 시드, 공개 대시보드·일정·자격증 상세·사용 안내, 목표 시험과 D-day, 학습 통계, 관리자 자격증·일정 관리, 학습 공간 이름 변경. 설계: [`docs/DESIGN-dashboard.md`](docs/DESIGN-dashboard.md) | TC-CORE-19~24 (Vitest), TC-DASH-UNIT (Vitest), TC-DASH-01~06 (Playwright). D2(공공데이터 자동 동기화)·D3(과락 채점 등)는 이후 |
+
+## 공용 문제은행 (2단계)
+
+자격증마다 운영자가 관리하는 **공용 문제**가 있습니다. 목표 시험을 등록해 학습 공간이 만들어지면, 그 자격증의 **공개된** 공용 문제가 바로 연습·모의고사·오답노트에 나옵니다. 사용자는 JSON, MCP, API 키 없이 시작할 수 있습니다.
+
+- 공용 문제는 `questions` 테이블의 `scope = 'shared'` 행입니다 (시험 id 없음, 자격증 id 있음). 개인 문제와 같은 테이블이라 응시·답안·오답노트가 같은 방식으로 동작합니다.
+- 학습 공간에서 쓸 수 있는 문제 = 그 학습 공간의 개인 문제 + 같은 자격증의 **공개(published)** 공용 문제.
+- 초안(draft)과 숨김(hidden)은 사용자에게 보이지 않습니다. 숨긴 문제도 과거 응시 기록에는 그대로 남습니다.
+- 사용자는 공용 문제를 수정하거나 지울 수 없습니다 (API 403). 문제 아래 **문제 신고**로 알려줄 수 있고, 같은 문제에 열린 신고는 한 번만 가능합니다(중복은 409 "이미 신고했습니다").
+- MCP `list_questions`는 공용 문제도 `source: "shared"`로 함께 보여 줍니다. `save_questions`는 개인 문제만 저장합니다.
+
+### 기본 문제 세트 (seed)
+
+`packages/core/seed/*.json` 파일 하나가 세트 하나입니다. 파일 형식:
+
+```json
+{ "cert": "info-processing-engineer", "title": "정보처리기사 필기 기본 세트", "version": 1,
+  "license": "출처와 라이선스 표기", "questions": [ { "subject": "...", "type": "multiple_choice", "...": "문제 JSON 형식과 같음" } ] }
+```
+
+- `cert`는 자격증 슬러그입니다. 세트 가져오기는 `(cert, version, 문항 번호)`로 중복을 막으므로 다시 가져와도 같은 문제가 두 번 들어가지 않습니다.
+- 형식이 맞지 않는 문항은 거절되어 사유와 함께 표시됩니다. 형식이 틀린 파일은 목록에서 건너뛰고 이유를 보여 줍니다.
+- E2E 테스트는 `CERTIHELP_SEED_DIR`로 `apps/web/e2e/fixtures/seed`를 가리킵니다. 실제 세트 파일 대신 테스트 전용 픽스처를 씁니다.
+
+### 관리자 흐름: 가져오기 → 검수 → 공개
+
+1. `/admin?tab=bank`에서 자격증을 고릅니다.
+2. **기본 문제 세트 가져오기**를 누릅니다. 문제는 **초안**으로 들어갑니다 (사용자에게 보이지 않음).
+3. 표에서 문제를 미리보기하거나 **수정**해 내용을 검수합니다. 맞지 않는 문제는 선택해 **숨기기**나 **삭제**합니다 (응시 기록이 있으면 삭제 대신 숨김).
+4. 확인한 문제를 선택해 **공개**를 누릅니다. 검수자와 시각이 기록됩니다. 공개된 문제는 그 자격증의 모든 학습 공간에 바로 나타납니다.
+5. 사용자가 보낸 **신고**는 아래 "신고 (열린 것)" 목록에 나타납니다. **수정하러 가기**로 문제를 고친 뒤 **해결**을 누릅니다.
 
 ## 구현 플로우
 
@@ -217,6 +254,13 @@ claude mcp add certihelp -- node apps/mcp/dist/index.js
 - **TC-CORE-10** 요약본 저장·조회·목록
 - **TC-CORE-12** 역할 조회, 사용자별 개수 목록, 사용자 삭제 시 모든 테이블에서 그 사용자의 행이 0개(FTS 색인 포함), 다른 사용자 데이터는 그대로
 - **TC-CORE-13** 콘텐츠 관리(소유자만): 시험 부분 수정, 시험 삭제 시 모든 테이블(FTS 포함)에서 행 0개, 문제 수정은 같은 검증 규칙(한국어 사유)을 따르고 잘못된 수정은 저장되지 않음, 문제 삭제 시 답안 행도 삭제되며 응시의 점수는 유지, 요약본 삭제. 다른 사용자는 모두 거부
+
+- **TC-CORE-19** 서울 날짜: 자정 경계(15:00 UTC)에서 날짜가 바뀌고, UTC 자정에는 같은 서울 날짜, 날짜 덧셈·차이·D-day 표기
+- **TC-CORE-20** 접수 상태 계산(고정된 오늘): 접수 중·접수 예정·접수 마감·시험 종료·접수 일정 미정
+- **TC-CORE-21** IT 자격증 8종 시드(정보처리기사 과목·문항·시간·합격 기준 등), 회차는 시드하지 않음, 관리자 수정은 재시드로 덮어쓰지 않음, 자격증 입력 검증
+- **TC-CORE-22** 회차: 날짜 순서 검사, 수동 입력은 출처 URL 필수, 연도·회차·단계 중복 거절, 최종 확인일 = 저장한 날, 접수 중·예정 목록과 시험 종료 표시
+- **TC-CORE-23** 목표 시험: 회차 날짜가 목표일, 학습 공간에 과목·시험 시간·합격 점수 자동 입력, 목표 날짜 검사, 소유자만 변경·삭제, 계정 삭제 시 함께 삭제
+- **TC-CORE-24** 학습 통계: 최근 7일(서울 날짜)별 푼 문제·정답률, 취약 과목 Top 3(최소 5문제), 오답 수, 다른 사용자 답안 제외
 
 ### TC-MCP (apps/mcp)
 - **TC-MCP-01** 서버가 도구 9개와 프롬프트 2개를 노출
@@ -285,6 +329,14 @@ Google은 실제로 열지 않습니다. E2E는 더미 `GOOGLE_CLIENT_ID`/`SECRE
 - **TC-ACCOUNT-01** 비밀번호 변경: 현재 비밀번호가 틀리면 한국어 오류. 변경 후 이전 비밀번호로는 로그인 실패, 새 비밀번호로는 성공
 - **TC-ACCOUNT-02** 계정 삭제: 비밀번호가 틀리면 거부. 삭제 후 로그인 화면으로 이동하고 세션이 없어지며 같은 계정으로 로그인 실패
 
+### TC-BANK (공용 문제은행, 2단계)
+- **TC-CORE-BANK** (Vitest, `test/bank.test.ts`): 마이그레이션 v11이 v10 데이터(시험·문제·응시·답안)를 보존, 가용 문제 = 개인 + 공개 공용(초안·숨김·다른 자격증 제외), 공용 문제 수정·삭제는 개인 함수에서 거부, 응시 시작 시 초안 거부, 공용 문제 답안·오답노트(학습 공간별)·과목 통계·취약 과목 (최소 3문제), 관리자 함수는 관리자만, 기본 세트 가져오기 멱등, 신고 중복(409)과 해결, 계정 삭제 시 신고 삭제·검수자 비움
+- **TC-BANK-01** 관리자가 기본 세트를 가져오면 초안이고 사용자에게 보이지 않음 → 5개 공개 → 정보처리기사 목표를 등록한 사용자가 "공용 5"를 보고 바로 연습 시작
+- **TC-BANK-02** 과목별 연습은 그 과목만 출제, "취약 과목" 옵션은 정답률이 가장 낮은 과목(최소 3문제)을 고름
+- **TC-BANK-03** 문제 신고 대화상자, 같은 문제 중복 신고는 "이미 신고했습니다", 관리자 신고 목록에서 확인 후 해결
+- **TC-BANK-04** 모의고사(공용 문제)의 결과 페이지에 문항과 신고 버튼이 나오고, 오답노트에 틀린 공용 문제가 나옴
+- **TC-BANK-05** 사용자 화면에 공용 문제의 수정·삭제 버튼이 없고, API는 403
+
 ### TC-UI (apps/web, Playwright)
 - **TC-UI-01** 관리자 상단 메뉴에 "관리 페이지" 링크가 정확히 하나, 일반 사용자에게는 없음. 관리자 표의 헤더가 줄바꿈되지 않음(1280px, 390px), 역할 배지가 한 줄
 
@@ -302,6 +354,55 @@ Google은 실제로 열지 않습니다. E2E는 더미 `GOOGLE_CLIENT_ID`/`SECRE
 - **TC-BYOK-01** API 키가 없으면 생성 버튼 대신 설정 안내 표시
 - **TC-BYOK-02** 키는 localStorage에만 저장되고 서버 DB에는 저장되지 않음
 - **TC-BYOK-03** AI 응답(모의)이 스키마 검증을 거쳐 저장되고, 무효 문항은 거절됨
+
+### TC-DASH (대시보드·시험 일정, apps/web)
+- **TC-DASH-UNIT** 서울 날짜 기반 표시 문구(접수 기간, 마감·시작 D-n, D-day, 출처 링크 우선순위) — Vitest
+- **TC-DASH-01** 로그인 없이 `/`가 접수 일정 섹션, 이용 3단계, 회원가입 안내를 보여주고 로그인으로 보내지 않음. `/schedules`·`/certs/sqld`·`/guide`도 공개
+- **TC-DASH-02** 관리자가 관리자 화면에서 SQLD 회차를 추가 → 지금 접수 중에 D-n, 공고 링크와 함께 표시
+- **TC-DASH-03** 시험 일정 카드의 이 시험 준비하기 → 목표 시험과 학습 공간 생성, 대시보드 D-day 정확, 학습 공간에 SQLD 과목·시험 시간·합격 점수 자동 입력. 로그아웃 상태는 회원가입 후 같은 페이지로 복귀. `/exams`는 `/study`로 이동
+- **TC-DASH-04** API로 답안을 기록하면 최근 7일 푼 문제 수와 오답 수가 정확히 증가
+- **TC-DASH-05** `/schedules` 필터: 접수 상태·자격증으로 줄어들고, 초기화로 복귀. 표 열 구성 확인
+- **TC-DASH-06** 390px: 메뉴 링크와 제목이 글자 단위가 아니라 단어 단위로 줄바뀜, 가로 스크롤 없음, 일정 카드 상태 배지 한 줄
+
+### TC-PRED (일정 공백 해소, 3단계)
+- **TC-CORE-30** 예상 회차 날짜 이동: 52주 이동으로 요일 유지, 기념일에서 3일 넘게 벗어나면 1주 보정, 2월 29일 처리 — `packages/core/test/predict.test.ts` (Vitest)
+- **TC-CORE-31** 예상 회차: 작년에 있던 회차만 예상, 올해 공식 회차가 있으면 예상하지 않음, 다음 해는 내년 회차가 있을 때만·지평선 안에서만, 예상끼리 연쇄하지 않음, 종료 30일 초과 제외, 공식 회차가 항상 우선 — `predict.test.ts` (Vitest)
+- **TC-CORE-32** 작년 회차로 초안: 날짜 이동, 같은 회차는 건너뜀(덮어쓰지 않음), 초안은 사용자 목록에서 숨김, 저장하면 공개되고 같은 회차 예상이 사라짐 — `predict.test.ts` (Vitest)
+- **TC-CORE-33** 예상 회차의 목표: 예상 날짜로 목표 생성, 공식 회차 발표 시 연결(날짜가 바뀌면 알림 저장, 같으면 없음), 두 번 실행해도 무변경, 다른 사용자 목표는 건드리지 않음, 알림 확인, 개인 피드의 `[예상]` — `packages/core/test/predicted-goals.test.ts` (Vitest)
+- **TC-CORE-34** 공식 동기화와 예상: 동기화가 공식 회차를 올리면 기다리던 목표가 연결되고 날짜 변경 알림이 저장됨, 관리자 초안은 동기화로 대체되어 공개됨, 두 번째 동기화는 무변경 — `packages/core/test/sync-predicted.test.ts` (Vitest)
+- **TC-WEB-PRED** 예상 회차 링크 키·큐넷 링크 판별·달력 막대와 일정 표시 — `apps/web/test/predicted-view.test.ts` (Vitest)
+- **TC-PRED-01** 작년 회차만 있을 때 2027년 회차가 일정 목록(예상 배지, 점선, 작년 기준 문구)·달력(사선 막대, 범례)·준비 양식에 나타남 (Playwright)
+- **TC-PRED-02** 예상 회차로 목표 등록 → 대시보드에 "예상 D-n". 관리자가 날짜가 다른 공식 회차를 저장하면 두 날짜가 보이는 알림이 뜨고 D-day가 갱신, 확인을 누르면 사라짐 (Playwright)
+- **TC-PRED-03** 지난 일정 토글(기본 꺼짐)이 끝난 회차를 최근 순으로 보여 주고, 자격증 페이지의 "지난 회차" 접힘 목록에 나타남 (Playwright)
+- **TC-PRED-04** 관리자 "작년 회차로 초안 만들기": 초안은 사용자에게 보이지 않고, 날짜를 넣어 저장하면 공개되며 같은 회차의 예상이 사라짐 (Playwright)
+- **TC-PRED-05** 개인 피드에 예상 목표가 `[예상]` 일정으로 들어가고, 예상 회차는 자체 `.ics`를 받을 수 있음 (Playwright)
+
+### TC-SYNC (공식 일정 자동 동기화, packages/core·apps/web)
+- **TC-SYNC-01** 큐넷 항목 파싱: 국가기술자격(T)만, 필기·실기 단계, 접수·시험·발표일, 상시·0회는 정기 아님, 날짜 오류는 null — `packages/core/test/qnet.test.ts` (Vitest)
+- **TC-SYNC-02** 같은 회차 중복: 가장 이른 접수 기간을 본 접수로, 나머지는 추가 접수. 시험 시작일이 다르면 그 단계를 쓰지 않음 — `qnet.test.ts` (Vitest)
+- **TC-SYNC-03** 회차 → 자격증 매핑: 정기 회차만, source_code(`T:기사` 등) 기준 — `qnet.test.ts` (Vitest)
+- **TC-SYNC-04** 동기화 DB 동작: 삽입, 두 번째 실행 무변경, 수동 입력 행 보존, 사라진 일정은 유지하고 집계, 페이지 순회, 실패 시 ok=0과 일정 불변, 마이그레이션 백필(관리자 값 보존) — `packages/core/test/sync.test.ts` (Vitest)
+- **TC-SYNC-WEB-01~03** 응답 해석(JSON 오류, XML 키 오류·호출 한도), 요청 주소와 키 가림, 출처·추가 접수 표시 — `apps/web/test/qnet-sync.test.ts` (Vitest)
+- **TC-SYNC-05 (수동, 배포 후)** CRON_SECRET 없이 `/api/cron/sync-schedules` → 401, 올바른 bearer → 200과 집계, 관리자 "지금 동기화" 성공, 재실행 시 추가 0건
+
+### TC-STAGE·TC-PLAN·TC-MOCK·TC-DAILY (실전 모의고사·오늘의 연습·학습 계획·실기 전환, 4단계)
+- **TC-CORE-MOCK** 실전 모의고사 계획: 자격증 과목 순서, 과목별 문항 수(full 20 · quick 5), 문제 부족 보고, 빠른 모의고사 시간 비례(150분 × 25 ÷ 100 = 38분, 최소 10분), 문제 없는 학습 공간의 무작위 출제, 적게 푼 문제 우선 — `packages/core/test/mock-plan.test.ts` (Vitest)
+- **TC-CORE-REVIEW** 복습 간격과 오늘의 연습 세트: 최근 답이 틀리면 다음 날 복습, 틀렸다가 맞히면 연속 1회 +3일·2회 +7일·3회 이상 졸업, 복습은 기한이 지난 순서, 세트는 복습 절반 이하·취약 과목 30% 이하·새 문제 과목 순서·중복 없음·같은 날 같은 세트 — `packages/core/test/review.test.ts` (Vitest)
+- **TC-CORE-PLAN** 주차별 학습 계획: 월~일(서울) 주 경계, 목표 7일 이내는 실전 대비 한 주, 마지막 2주(3주 이하면 1주)는 실전 대비, 주별 문제 목표는 남은 문제를 남은 주로 나눈 값, 취약 과목 1.5배, 이번 주 완료 수, 지난 목표 날짜 — `packages/core/test/study-plan.test.ts` (Vitest)
+- **TC-CORE-STAGE** 필기 → 실기: 실제 실기 회차·예상 회차·날짜 직접 입력 순서로 만들기, 같은 회차 실기 목표가 있으면 그대로 연결(두 번 눌러도 중복 없음), 필기 합격 상태만 가능 — `packages/core/test/next-stage.test.ts` (Vitest)
+- **TC-MOCK-01** 정보처리기사 학습 공간: 실전·빠른 모의고사 버튼의 문항 수와 시간, "데이터베이스 구축은 20문항 중 2문항만 출제됩니다 (문제 부족)" 안내, 빠른 모의고사의 과목 묶음(번호판 과목 제목), 과목별 결과 표 (Playwright)
+- **TC-DAILY-01** 어제 틀린 문제가 오늘의 연습 세트의 복습 3문항으로 들어가고, 시작 버튼, 세트를 끝내면 "오늘의 연습 완료 ✓" 와 "한 세트 더" (Playwright, 날짜 되돌리기는 테스트에서 DB에 직접 씀)
+- **TC-PLAN-01** 목표가 8주 뒤: 8주 목록, 마지막 2주 실전 대비, 이번 주 강조와 과목별 목표(10문항), 두 문제를 풀면 이번 주 진행이 2/10 (Playwright)
+- **TC-STAGE-01** 필기 목표를 합격 처리 → "필기 합격을 축하해요!" → 실기 날짜 입력 → 실기 목표와 "정보처리기사 실기" 학습 공간 생성, 다시 요청해도 하나만 (Playwright)
+
+### 관리자: 작년 회차로 초안 만들기
+
+큐넷 연간 시험일정 공고가 나오기 전에는 2027년 회차가 없어 사용자에게 예상 일정만 보입니다. 공고가 나오면 다음 순서로 입력하세요.
+
+1. 관리자 화면 → **자격증·일정** 탭에서 해당 자격증의 **작년 회차로 {올해+1}년 초안 만들기** 버튼을 누릅니다. 작년 회차의 날짜를 1년 뒤로 옮긴 초안이 만들어지고, 이미 있는 회차는 건드리지 않습니다.
+2. 초안에는 **초안** 배지가 붙습니다. 초안은 저장하기 전까지 사용자에게 보이지 않으며, 사용자에게는 계속 "예상"으로 보입니다.
+3. 공식 공고의 날짜를 확인해 초안의 **수정**을 누르고, 날짜와 출처 주소를 고쳐 **공식 공고 확인 후 저장**을 누릅니다. 저장하면 공개되고, 그 회차를 준비하던 목표는 공식 날짜로 자동 연결되어 날짜가 바뀌었으면 알림이 뜹니다.
+4. 큐넷 동기화가 같은 회차를 찾으면 초안을 큐넷 값으로 대체합니다.
 
 ## 실행 방법
 
@@ -326,6 +427,9 @@ npm run dev        # 웹: http://localhost:3000
 | `ADMIN_EMAILS` | (선택) 쉼표로 구분한 이메일 목록. **이메일이 인증된 계정**(Google 로그인)이 이 목록에 있으면 관리자가 됨. 로그인할 때마다 확인하며 관리자는 강등하지 않음. 이메일·비밀번호로 가입한 계정은 인증되지 않아 해당 없음. 이후 권한 변경은 `/admin`에서 함 |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | (선택) Google 로그인. **둘 다** 있어야 "Google로 계속하기"와 설정의 "Google 계정 연결"이 나옴. 없으면 Google 기능만 빠지고 나머지는 그대로 동작. 콘솔 설정은 [`docs/DEPLOY.md`](docs/DEPLOY.md) 9단계 |
 | `BETTER_AUTH_URL` | 웹 앱의 주소. 기본 `http://localhost:3000`. 원격 MCP의 발급자·토큰 대상 주소가 되므로 배포에서 비워 두면 Vercel 운영 도메인(`VERCEL_PROJECT_PRODUCTION_URL`)을 씀. 커스텀 도메인이면 직접 설정 |
+| `DATA_GO_KR_SERVICE_KEY` | (선택, 배포에서 필요) 공공데이터포털 일반 인증키(Encoding 값). 큐넷 시험 일정 자동 동기화에 쓰며, 없으면 동기화가 실패로 기록됨. 설정은 [`docs/DEPLOY.md`](docs/DEPLOY.md) 10단계 |
+| `CRON_SECRET` | (선택, 배포에서 필요) 일정 동기화 cron 호출의 bearer 비밀값. 없으면 `/api/cron/sync-schedules`는 401 |
+| `DATA_GO_KR_BASE_URL` | (선택) 공공데이터포털 API 기본 주소 덮어쓰기. 기본 `https://apis.data.go.kr/B490007/qualExamSchd` |
 
 우선순위: `CERTIHELP_DB_URL` → `TURSO_DATABASE_URL` → `CERTIHELP_DB`(이전 버전의 파일 경로, 그대로 동작) → 기본 파일.
 
@@ -360,6 +464,11 @@ MCP 서버는 DB의 계정 하나를 대신합니다. 계정이 여러 개면 `C
 | 6. 권한(admin/user) | ✅ 완료 | TC-AUTH-04~05, TC-ADMIN-01~03, TC-CORE-12 (Playwright, Vitest) |
 | 7. 의미 검색 | 예정 | |
 | 8. 콘텐츠 관리·계정·CI | ✅ 완료 | TC-MANAGE-01~04, TC-ACCOUNT-01~02, TC-UI-01, TC-SMOKE-01 (Playwright), core 콘텐츠 관리 테스트 (Vitest), GitHub Actions `ci.yml` |
+| 10. 대시보드·시험 일정 D1 | ✅ 완료 (배포 확인 전) | TC-CORE-19~24, TC-DASH-UNIT (Vitest), TC-DASH-01~06 (Playwright). 설계: [`docs/DESIGN-dashboard.md`](docs/DESIGN-dashboard.md). D3(과락 채점·모의고사 등)는 예정 |
+| 11. 공식 일정 자동 동기화 (D2) | ✅ 구현 (배포 확인 전) | TC-SYNC-01~04, TC-SYNC-WEB-01~03 (Vitest). 실제 공공데이터 API로 2026·2027 항목을 읽어 동기화하고 재실행 무변경을 확인. 설정: [`docs/DEPLOY.md`](docs/DEPLOY.md) 10단계. TC-SYNC-05는 배포 후 수동 확인 |
+| 12. 공용 문제은행 (2단계) | ✅ 완료 (배포 확인 전) | TC-CORE-BANK (Vitest, 마이그레이션 v11 포함), TC-BANK-01~05 (Playwright). 기본 세트 파일: `packages/core/seed/` (JSON, 문제 은행 설명은 위 "공용 문제은행" 절). 실제 기본 세트 내용의 검수는 운영자가 관리자 화면에서 진행 |
+| 13. 일정 공백 해소 (3단계) | ✅ 구현 (실제 데이터 확인 보류) | TC-CORE-30~34, TC-WEB-PRED (Vitest), TC-PRED-01~05 (Playwright, 한 묶음으로 실행). 작년 회차로 예상 일정을 계산하고, 공식 회차가 나오면 목표가 자동으로 연결됨. 관리자 방법은 아래 "관리자: 작년 회차로 초안 만들기" 참고. 실제 공공데이터 API 확인은 네트워크 제한으로 보류 |
+| 14. 실전 모의고사·오늘의 연습·학습 계획·실기 전환 (4단계) | ✅ 구현 (배포 확인 전) | TC-CORE-MOCK, TC-CORE-REVIEW, TC-CORE-PLAN, TC-CORE-STAGE (Vitest, 마이그레이션 v13 포함), TC-MOCK-01, TC-DAILY-01, TC-PLAN-01, TC-STAGE-01 (Playwright). 실전 모의고사는 자격증의 과목별 문항 수와 시간을 따르고, 오늘의 연습은 복습·취약 과목·새 문제로 구성됩니다. 학습 계획은 `/goals/[id]/plan`. |
 
 ### 알려진 한계 (개선 예정)
 - PDF 한글 글꼴은 사용자 PC에 설치된 글꼴(맑은 고딕 등)을 사용
