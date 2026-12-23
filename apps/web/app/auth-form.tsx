@@ -4,21 +4,24 @@ import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { type FormEvent, useState } from 'react';
 import { authClient } from '@/lib/auth-client';
+import { authErrorMessage } from '@/lib/auth-messages';
 import { googleErrorMessage } from '@/lib/google';
 import { GoogleSignInSection } from './google-sign-in';
 
 type Mode = 'sign-in' | 'sign-up';
 
-const MESSAGES: Record<string, string> = {
-  INVALID_EMAIL_OR_PASSWORD: '이메일 또는 비밀번호가 올바르지 않습니다.',
-  USER_ALREADY_EXISTS: '이미 가입된 이메일입니다. 로그인해 주세요.',
-  INVALID_EMAIL: '이메일 형식이 올바르지 않습니다.',
-  PASSWORD_TOO_SHORT: '비밀번호는 8자 이상이어야 합니다.',
-};
-
-const FALLBACK = '요청을 처리하지 못했습니다. 다시 시도하세요.';
-
-export function AuthForm({ mode, next, googleEnabled }: { mode: Mode; next: string; googleEnabled: boolean }) {
+/** `canonicalOrigin` is the production address, from the server (shown when the host is not trusted). */
+export function AuthForm({
+  mode,
+  next,
+  googleEnabled,
+  canonicalOrigin,
+}: {
+  mode: Mode;
+  next: string;
+  googleEnabled: boolean;
+  canonicalOrigin: string;
+}) {
   const searchParams = useSearchParams();
   const pathname = usePathname();
   const [error, setError] = useState<string | null>(null);
@@ -46,7 +49,7 @@ export function AuthForm({ mode, next, googleEnabled }: { mode: Mode; next: stri
       : await authClient.signIn.email({ email, password });
     setPending(false);
     if (result.error) {
-      setError(MESSAGES[result.error.code ?? ''] ?? result.error.message ?? FALLBACK);
+      setError(authErrorMessage(result.error, canonicalOrigin));
       return;
     }
     // Inside an OAuth flow (remote MCP connector) the server answers with the next step: the consent page or the

@@ -146,6 +146,7 @@ Claude Desktop은 claude.ai와 같은 커넥터 목록을 씁니다. 데스크�
 | 로그인 후 로그인 화면으로 계속 돌아감 | `BETTER_AUTH_URL`과 실제 접속 주소가 다름(`http`와 `https`, 미리보기 주소, `www` 유무). 두 값을 정확히 맞추세요. |
 | 커넥터가 "인증 실패"라고 함 | `https://<배포 도메인>/.well-known/oauth-protected-resource`의 `resource` 값이 `https://<배포 도메인>/api/mcp`와 같은지 확인. 다르면 `BETTER_AUTH_URL`을 고치고 재배포한 뒤 커넥터를 다시 추가. |
 | `check-deploy.mjs`의 FAIL 항목 | 실패 문구를 보고 위 항목을 확인. `GET /`이 500이면 환경 변수, 401 항목이 실패하면 배포 주소와 `/api/mcp` 경로를 확인. |
+| 가입·로그인 시 "이 주소에서는 로그인할 수 없습니다" 또는 `Invalid origin` | 미리보기·브랜치 주소(`certihelp-git-main-….vercel.app`, `certihelp-<해시>-….vercel.app`)로 접속한 경우. 운영 주소(`BETTER_AUTH_URL`, 예: `https://certihelp.vercel.app`)로 접속하세요. Vercel은 한 배포를 운영 도메인 외에도 여러 주소로 제공하며, 운영 환경에서는 이 주소들로 들어오면 운영 주소로 자동 이동(308)합니다. 미리보기 배포는 자기 주소에서도 로그인할 수 있습니다. |
 | 회원가입은 되는데 데이터가 안 보임 | 다른 계정으로 로그인했는지 확인. 데이터는 계정별로 나뉩니다. |
 
 ## 9. Google 로그인 설정 (선택)
