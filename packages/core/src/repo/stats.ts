@@ -44,16 +44,64 @@ export async function getDashboardStats(db: Db, userId: string, today: string): 
   // Seoul midnight of the first day, as the UTC ISO string stored in answered_at (sorts lexicographically).
   const fromIso = new Date(`${windowStart}T00:00:00+09:00`).toISOString();
 
-  const recent = await all<{ answered_at: string; is_correct: number }>(
-    db,
-    `SELECT aa.answered_at, aa.is_correct
-       FROM attempt_answers aa
-       JOIN attempts a ON a.id = aa.attempt_id
-       JOIN exams e ON e.id = a.exam_id
-      WHERE e.user_id = ? AND aa.answered_at >= ?`,
-    userId,
-    fromIso,
-  );
+  // The five reads below are independent: they run as one round-trip wave.
+  const [recent, subjects, totalAnswered, totalQuestions, wrong] = await Promise.all([
+    all<{ answered_at: string; is_correct: number }>(
+      db,
+      `SELECT aa.answered_at, aa.is_correct
+         FROM attempt_answers aa
+         JOIN attempts a ON a.id = aa.attempt_id
+         JOIN exams e ON e.id = a.exam_id
+        WHERE e.user_id = ? AND aa.answered_at >= ?`,
+      userId,
+      fromIso,
+    ),
+    all<{ subject: string; answered: number; correct: number }>(
+      db,
+      `SELECT q.subject AS subject, COUNT(*) AS answered, SUM(aa.is_correct) AS correct
+         FROM attempt_answers aa
+         JOIN attempts a ON a.id = aa.attempt_id
+         JOIN exams e ON e.id = a.exam_id
+         JOIN questions q ON q.id = aa.question_id
+        WHERE e.user_id = ?
+        GROUP BY q.subject`,
+      userId,
+    ),
+    get<{ n: number }>(
+      db,
+      `SELECT COUNT(*) AS n FROM attempt_answers aa JOIN attempts a ON a.id = aa.attempt_id
+         JOIN exams e ON e.id = a.exam_id WHERE e.user_id = ?`,
+      userId,
+    ),
+    // Bank size: every question the user can read (their personal questions and the published shared ones of their
+    // certifications), each counted once.
+    get<{ n: number }>(
+      db,
+      `SELECT COUNT(*) AS n FROM questions q WHERE ${visibleToUserCond('q')}`,
+      userId,
+      userId,
+    ),
+    // Most recent answer per question, taken within each study space (a shared question answered in two spaces is
+    // wrong in one and right in the other). Hidden questions are left out, as on the 오답노트 page.
+    all<{ exam_id: number; name: string; n: number }>(
+      db,
+      `SELECT e.id AS exam_id, e.name AS name, COUNT(*) AS n
+         FROM attempt_answers aa
+         JOIN attempts a ON a.id = aa.attempt_id
+         JOIN exams e ON e.id = a.exam_id
+         JOIN questions q ON q.id = aa.question_id
+        WHERE e.user_id = ?
+          AND aa.is_correct = 0
+          AND ${availableCond('a.exam_id')}
+          AND aa.seq = (
+            SELECT MAX(x.seq) FROM attempt_answers x JOIN attempts b ON b.id = x.attempt_id
+             WHERE x.question_id = aa.question_id AND b.exam_id = a.exam_id
+          )
+        GROUP BY e.id, e.name
+        ORDER BY n DESC, e.id`,
+      userId,
+    ),
+  ]);
   const buckets = new Map<string, { answered: number; correct: number }>();
   for (const r of recent) {
     const date = seoulDateOf(r.answered_at);
@@ -74,17 +122,6 @@ export async function getDashboardStats(db: Db, userId: string, today: string): 
     });
   }
 
-  const subjects = await all<{ subject: string; answered: number; correct: number }>(
-    db,
-    `SELECT q.subject AS subject, COUNT(*) AS answered, SUM(aa.is_correct) AS correct
-       FROM attempt_answers aa
-       JOIN attempts a ON a.id = aa.attempt_id
-       JOIN exams e ON e.id = a.exam_id
-       JOIN questions q ON q.id = aa.question_id
-      WHERE e.user_id = ?
-      GROUP BY q.subject`,
-    userId,
-  );
   const weakSubjects = subjects
     .filter((s) => Number(s.answered) >= MIN_SUBJECT_ANSWERS)
     .map((s) => ({
@@ -95,40 +132,6 @@ export async function getDashboardStats(db: Db, userId: string, today: string): 
     .sort((a, b) => a.correctRate - b.correctRate || b.answered - a.answered || a.subject.localeCompare(b.subject))
     .slice(0, 3);
 
-  const totalAnswered = await get<{ n: number }>(
-    db,
-    `SELECT COUNT(*) AS n FROM attempt_answers aa JOIN attempts a ON a.id = aa.attempt_id
-       JOIN exams e ON e.id = a.exam_id WHERE e.user_id = ?`,
-    userId,
-  );
-  // Bank size: every question the user can read (their personal questions and the published shared ones of their
-  // certifications), each counted once.
-  const totalQuestions = await get<{ n: number }>(
-    db,
-    `SELECT COUNT(*) AS n FROM questions q WHERE ${visibleToUserCond('q')}`,
-    userId,
-    userId,
-  );
-  // Most recent answer per question, taken within each study space (a shared question answered in two spaces is
-  // wrong in one and right in the other). Hidden questions are left out, as on the 오답노트 page.
-  const wrong = await all<{ exam_id: number; name: string; n: number }>(
-    db,
-    `SELECT e.id AS exam_id, e.name AS name, COUNT(*) AS n
-       FROM attempt_answers aa
-       JOIN attempts a ON a.id = aa.attempt_id
-       JOIN exams e ON e.id = a.exam_id
-       JOIN questions q ON q.id = aa.question_id
-      WHERE e.user_id = ?
-        AND aa.is_correct = 0
-        AND ${availableCond('a.exam_id')}
-        AND aa.seq = (
-          SELECT MAX(x.seq) FROM attempt_answers x JOIN attempts b ON b.id = x.attempt_id
-           WHERE x.question_id = aa.question_id AND b.exam_id = a.exam_id
-        )
-      GROUP BY e.id, e.name
-      ORDER BY n DESC, e.id`,
-    userId,
-  );
   const wrongByExam = wrong.map((w) => ({ examId: w.exam_id, name: w.name, count: Number(w.n) }));
 
   return {

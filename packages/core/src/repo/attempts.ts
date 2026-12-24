@@ -10,12 +10,13 @@ import {
 } from '../schema';
 import { type Conn, type Db, withTx } from '../db';
 import { judgeAttempt, percentOf, type JudgeRule, type Judgement, type SubjectResult } from '../judging';
-import { all, assertExam, get, nowIso } from './util';
+import { all, assertExam, checkedAll, get, nowIso } from './util';
 import {
   availableArgs,
   availableCond,
   getQuestion,
-  getQuestionRow,
+  getQuestionRows,
+  getVisibleQuestions,
   type QuestionRow,
   toQuestion,
 } from './questions';
@@ -237,11 +238,30 @@ export async function effectivePassRule(
     examId,
   );
   if (!r) throw new Error(`exam not found: ${examId}`);
+  return resolvePassRule(r);
+}
+
+function resolvePassRule(r: { pass_score: number; pass_rule: string | null }): { rule: JudgeRule; source: 'certification' | 'exam' } {
   if (r.pass_rule) {
     const pr = JSON.parse(r.pass_rule) as { average: number; perSubjectMin: number };
     return { rule: { average: pr.average, perSubjectMin: pr.perSubjectMin }, source: 'certification' };
   }
   return { rule: { average: r.pass_score, perSubjectMin: null }, source: 'exam' };
+}
+
+/** effectivePassRule for every study space of the user, in one query (the study-space list). */
+export async function passRulesByExam(
+  db: Conn,
+  userId: string,
+): Promise<Map<number, { rule: JudgeRule; source: 'certification' | 'exam' }>> {
+  const rows = await all<{ id: number; pass_score: number; pass_rule: string | null }>(
+    db,
+    `SELECT e.id, e.pass_score, c.pass_rule
+       FROM exams e LEFT JOIN certifications c ON c.id = e.cert_id
+      WHERE e.user_id = ?`,
+    userId,
+  );
+  return new Map(rows.map((r) => [Number(r.id), resolvePassRule(r)]));
 }
 
 /**
@@ -280,33 +300,82 @@ export interface AttemptResult {
 }
 
 /**
+ * Attempts with their per-subject results, judgement and the rule used, for many attempts at once (the exam page's
+ * verdicts). Owner-scoped: attempts that do not exist or belong to another user are missing from the map. Two reads in
+ * total, whatever the number of attempts. getAttemptResult is the one-attempt form of this function.
+ */
+export async function getAttemptResults(db: Db, userId: string, attemptIds: number[]): Promise<Map<number, AttemptResult>> {
+  const out = new Map<number, AttemptResult>();
+  const ids = [...new Set(attemptIds)];
+  if (ids.length === 0) return out;
+  const marks = ids.map(() => '?').join(', ');
+  const [owned, subjectRows] = await Promise.all([
+    // The attempt with its exam's subject order and pass rule (the exam and certification it is judged by).
+    all<AttemptRow & { exam_subjects: string | null; pass_score: number; pass_rule: string | null }>(
+      db,
+      `SELECT a.*, e.subjects AS exam_subjects, e.pass_score AS pass_score, c.pass_rule AS pass_rule
+         FROM attempts a
+         JOIN exams e ON e.id = a.exam_id
+         LEFT JOIN certifications c ON c.id = e.cert_id
+        WHERE e.user_id = ? AND a.id IN (${marks})`,
+      userId,
+      ...ids,
+    ),
+    // Per-subject results of every attempt, in the attempt's question order (see subjectResultsOf).
+    all<{ attempt_id: number; subject: string; correct: number | null; total: number }>(
+      db,
+      `SELECT aq.attempt_id AS attempt_id, q.subject AS subject,
+              SUM(CASE WHEN aa.is_correct = 1 THEN 1 ELSE 0 END) AS correct,
+              COUNT(*) AS total
+         FROM attempt_questions aq
+         JOIN questions q ON q.id = aq.question_id
+         LEFT JOIN attempt_answers aa ON aa.attempt_id = aq.attempt_id AND aa.question_id = aq.question_id
+        WHERE aq.attempt_id IN (${marks})
+        GROUP BY aq.attempt_id, q.subject
+        ORDER BY aq.attempt_id, MIN(aq.position)`,
+      ...ids,
+    ),
+  ]);
+  const subjectsByAttempt = new Map<number, SubjectResult[]>();
+  for (const r of subjectRows) {
+    const correct = Number(r.correct ?? 0);
+    const total = Number(r.total);
+    const list = subjectsByAttempt.get(Number(r.attempt_id)) ?? [];
+    list.push({ subject: r.subject, correct, total, score: percentOf(correct, total) });
+    subjectsByAttempt.set(Number(r.attempt_id), list);
+  }
+  for (const row of owned) {
+    const attempt = toAttempt(row);
+    const { rule, source } = resolvePassRule({ pass_score: row.pass_score, pass_rule: row.pass_rule });
+    // List subjects in the study space's own order (the exam's subject list), then any others in question order.
+    const order: string[] = JSON.parse(row.exam_subjects || '[]') as string[];
+    const rank = (name: string) => {
+      const i = order.indexOf(name);
+      return i === -1 ? order.length : i;
+    };
+    const subjects = (subjectsByAttempt.get(attempt.id) ?? [])
+      .map((s, i) => ({ s, i }))
+      .sort((a, b) => rank(a.s.subject) - rank(b.s.subject) || a.i - b.i)
+      .map(({ s }) => s);
+    let judgement: Judgement | null = null;
+    if (attempt.finishedAt !== null && !attempt.abandoned) {
+      const judged = judgeAttempt(subjects, rule);
+      judgement =
+        attempt.passed !== null
+          ? { passed: attempt.passed, average: judged.average, failedSubjects: attempt.failedSubjects ?? [] }
+          : judged;
+    }
+    out.set(attempt.id, { attempt, subjects, judgement, rule: { ...rule, source } });
+  }
+  return out;
+}
+
+/**
  * An attempt with its per-subject results, judgement and the rule used. Owner-scoped: null when the attempt does not
  * exist or belongs to another user.
  */
 export async function getAttemptResult(db: Db, userId: string, attemptId: number): Promise<AttemptResult | null> {
-  const attempt = await getAttemptRow(db, userId, attemptId);
-  if (!attempt) return null;
-  const { rule, source } = await effectivePassRule(db, attempt.examId);
-  // List subjects in the study space's own order (the exam's subject list), then any others in question order.
-  const examRow = await get<{ subjects: string }>(db, 'SELECT subjects FROM exams WHERE id = ?', attempt.examId);
-  const order: string[] = examRow ? (JSON.parse(examRow.subjects || '[]') as string[]) : [];
-  const rank = (name: string) => {
-    const i = order.indexOf(name);
-    return i === -1 ? order.length : i;
-  };
-  const subjects = (await subjectResultsOf(db, attemptId))
-    .map((s, i) => ({ s, i }))
-    .sort((a, b) => rank(a.s.subject) - rank(b.s.subject) || a.i - b.i)
-    .map(({ s }) => s);
-  let judgement: Judgement | null = null;
-  if (attempt.finishedAt !== null && !attempt.abandoned) {
-    const judged = judgeAttempt(subjects, rule);
-    judgement =
-      attempt.passed !== null
-        ? { passed: attempt.passed, average: judged.average, failedSubjects: attempt.failedSubjects ?? [] }
-        : judged;
-  }
-  return { attempt, subjects, judgement, rule: { ...rule, source } };
+  return (await getAttemptResults(db, userId, [attemptId])).get(attemptId) ?? null;
 }
 
 /** The attempt with its recorded answers, or null when it does not exist or belongs to another user. */
@@ -326,16 +395,15 @@ export async function getAttempt(
       ORDER BY aq.position`,
     id,
   );
-  const answers = await Promise.all(
-    rows.map(async (r) => ({
-      attemptId: id,
-      questionId: r.question_id,
-      selected: JSON.parse(r.selected ?? 'null') as string | number | null,
-      isCorrect: r.is_correct === 1,
-      answeredAt: r.answered_at,
-      question: (await getQuestionRow(db, r.question_id))!,
-    })),
-  );
+  const questions = await getQuestionRows(db, rows.map((r) => r.question_id));
+  const answers = rows.map((r) => ({
+    attemptId: id,
+    questionId: r.question_id,
+    selected: JSON.parse(r.selected ?? 'null') as string | number | null,
+    isCorrect: r.is_correct === 1,
+    answeredAt: r.answered_at,
+    question: questions.get(Number(r.question_id))!,
+  }));
   return { ...attempt, answers };
 }
 
@@ -356,10 +424,11 @@ export async function getAttemptQuestions(db: Db, userId: string, attemptId: num
 
 /** Recent attempts for the dashboard. Abandoned attempts are hidden (see abandonAttempt). */
 export async function listAttempts(db: Db, userId: string, examId: number, limit = 10): Promise<Attempt[]> {
-  await assertExam(db, userId, examId);
   return (
-    await all<AttemptRow>(
+    await checkedAll<AttemptRow>(
       db,
+      userId,
+      examId,
       'SELECT * FROM attempts WHERE exam_id = ? AND abandoned = 0 ORDER BY id DESC LIMIT ?',
       examId,
       limit,
@@ -368,29 +437,32 @@ export async function listAttempts(db: Db, userId: string, examId: number, limit
 }
 
 export async function getSubjectStats(db: Db, userId: string, examId: number): Promise<SubjectStat[]> {
-  await assertExam(db, userId, examId);
-  const counts = await all<{ subject: string; question_count: number }>(
-    db,
-    `SELECT q.subject AS subject, COUNT(*) AS question_count
-       FROM questions q
-      WHERE ${availableCond('?')}
-      GROUP BY q.subject
-      ORDER BY q.subject`,
-    ...availableArgs(examId),
-  );
-  // Answers come from this study space's attempts only (a shared question may also be answered in another space).
-  const answers = await all<{ subject: string; answered_count: number; correct_rate: number | null }>(
-    db,
-    `SELECT q.subject AS subject,
-            COUNT(DISTINCT aa.question_id) AS answered_count,
-            AVG(aa.is_correct) AS correct_rate
-       FROM attempt_answers aa
-       JOIN attempts a ON a.id = aa.attempt_id
-       JOIN questions q ON q.id = aa.question_id
-      WHERE a.exam_id = ?
-      GROUP BY q.subject`,
-    examId,
-  );
+  // The ownership check, the question counts and the answers are independent: one round-trip wave.
+  const [, counts, answers] = await Promise.all([
+    assertExam(db, userId, examId),
+    all<{ subject: string; question_count: number }>(
+      db,
+      `SELECT q.subject AS subject, COUNT(*) AS question_count
+         FROM questions q
+        WHERE ${availableCond('?')}
+        GROUP BY q.subject
+        ORDER BY q.subject`,
+      ...availableArgs(examId),
+    ),
+    // Answers come from this study space's attempts only (a shared question may also be answered in another space).
+    all<{ subject: string; answered_count: number; correct_rate: number | null }>(
+      db,
+      `SELECT q.subject AS subject,
+              COUNT(DISTINCT aa.question_id) AS answered_count,
+              AVG(aa.is_correct) AS correct_rate
+         FROM attempt_answers aa
+         JOIN attempts a ON a.id = aa.attempt_id
+         JOIN questions q ON q.id = aa.question_id
+        WHERE a.exam_id = ?
+        GROUP BY q.subject`,
+      examId,
+    ),
+  ]);
   const bySubject = new Map(answers.map((a) => [a.subject, a]));
   return counts.map((c) => {
     const a = bySubject.get(c.subject);
@@ -409,7 +481,12 @@ export async function getSubjectStats(db: Db, userId: string, examId: number): P
  */
 export const MIN_WEAK_ANSWERS = 3;
 export async function weakestSubject(db: Db, userId: string, examId: number): Promise<string | null> {
-  const weak = (await getSubjectStats(db, userId, examId))
+  return weakestSubjectOf(await getSubjectStats(db, userId, examId));
+}
+
+/** weakestSubject for stats that are already loaded (getSubjectStats), so a page does not read them twice. */
+export function weakestSubjectOf(stats: SubjectStat[]): string | null {
+  const weak = stats
     .filter((s) => s.correctRate !== null && s.answeredCount >= MIN_WEAK_ANSWERS)
     .map((s) => ({ subject: s.subject, rate: s.correctRate as number, answered: s.answeredCount }))
     .sort((a, b) => a.rate - b.rate || b.answered - a.answered || a.subject.localeCompare(b.subject));
@@ -421,9 +498,10 @@ export async function weakestSubject(db: Db, userId: string, examId: number): Pr
  * (a shared question answered elsewhere does not count here). Questions that are no longer available (hidden) are left out.
  */
 export async function getWrongAnswers(db: Db, userId: string, examId: number, limit = 50): Promise<WrongAnswer[]> {
-  await assertExam(db, userId, examId);
-  const rows = await all<{ question_id: number; selected: string | null; answered_at: string }>(
+  const rows = await checkedAll<{ question_id: number; selected: string | null; answered_at: string }>(
     db,
+    userId,
+    examId,
     `SELECT aa.question_id, aa.selected, aa.answered_at
        FROM attempt_answers aa
        JOIN attempts a ON a.id = aa.attempt_id
@@ -440,11 +518,10 @@ export async function getWrongAnswers(db: Db, userId: string, examId: number, li
     examId,
     limit,
   );
-  return Promise.all(
-    rows.map(async (r) => ({
-      question: (await getQuestion(db, userId, r.question_id))!,
-      lastSelected: JSON.parse(r.selected ?? 'null') as string | number | null,
-      answeredAt: r.answered_at,
-    })),
-  );
+  const questions = await getVisibleQuestions(db, userId, rows.map((r) => r.question_id));
+  return rows.map((r) => ({
+    question: questions.get(Number(r.question_id))!,
+    lastSelected: JSON.parse(r.selected ?? 'null') as string | number | null,
+    answeredAt: r.answered_at,
+  }));
 }

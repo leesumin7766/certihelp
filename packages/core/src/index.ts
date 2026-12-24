@@ -1,4 +1,5 @@
 export * from './db';
+export * from './db-trace';
 export * from './schema';
 export * from './date';
 export * from './status';

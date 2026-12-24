@@ -2,16 +2,16 @@ import Link from 'next/link';
 import { BookOpen, ClipboardList, Timer, Target } from 'lucide-react';
 import {
   answeredCountByExam,
-  countBySubject,
   getDashboardStats,
   goalTarget,
   lastActivityByExam,
   listCertifications,
   listExams,
   listGoals,
+  passRulesByExam,
+  questionCountsByExam,
   studyProgress,
   todayInSeoul,
-  effectivePassRule,
 } from '@certihelp/core';
 import { getDb } from '@/lib/db';
 import { requireUser } from '@/lib/session';
@@ -20,36 +20,38 @@ import { ruleShort } from '@/lib/pass-view';
 import { dDayOf } from '@/lib/schedule-view';
 import { ExamCreateForm } from '../exam-create-form';
 import { Badge, buttonClass, Card, EmptyState, FOCUS_RING } from '../_components/ui';
+import { tracePage } from '@/lib/db-trace';
 
 export const dynamic = 'force-dynamic';
 
 export const metadata = { title: '내 학습 공간 · CertiHelp' };
 
 /** 내 학습 공간: the user's study spaces (question banks). Signed in only. Formerly the exam list at /. */
-export default async function StudyPage() {
+async function StudyPage() {
   const user = await requireUser();
   const userId = user.id;
   const today = todayInSeoul();
   const db = await getDb();
-  const [certs, exams, goals, lastByExam, stats, answeredByExam] = await Promise.all([
+  // Every read of this page is independent of the others: one round-trip wave.
+  const [certs, exams, goals, lastByExam, stats, answeredByExam, questionCounts, passRules] = await Promise.all([
     listCertifications(db),
     listExams(db, userId),
     listGoals(db, userId, today),
     lastActivityByExam(db, userId),
     getDashboardStats(db, userId, today),
     answeredCountByExam(db, userId),
+    questionCountsByExam(db, userId),
+    passRulesByExam(db, userId),
   ]);
   const certName = new Map(certs.map((c) => [c.id, c.name]));
   const certQuestions = new Map(certs.map((c) => [c.id, c.questionCount]));
   const goalByExam = new Map(goals.filter((g) => g.examId !== null).map((g) => [g.examId!, g]));
   const wrongByExam = new Map(stats.wrongByExam.map((w) => [w.examId, w.count]));
-  const cards = await Promise.all(
-    exams.map(async (exam) => ({
-      ...exam,
-      questionCount: (await countBySubject(db, userId, exam.id)).reduce((sum, r) => sum + r.count, 0),
-      passRule: (await effectivePassRule(db, exam.id)).rule,
-    })),
-  );
+  const cards = exams.map((exam) => ({
+    ...exam,
+    questionCount: questionCounts.get(exam.id) ?? 0,
+    passRule: passRules.get(exam.id)!.rule,
+  }));
 
   return (
     <div className="grid gap-8 lg:grid-cols-[1fr_20rem] lg:items-start">
@@ -181,3 +183,4 @@ export default async function StudyPage() {
   );
 }
 
+export default tracePage('/study', StudyPage);

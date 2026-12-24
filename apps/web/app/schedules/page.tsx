@@ -23,6 +23,7 @@ import { FavoriteButton } from '../_components/favorite-button';
 import { MonthCalendar, DayAgenda, queryString } from '../_components/month-calendar';
 import { buttonClass, Card, EmptyState, FOCUS_RING, Tabs } from '../_components/ui';
 import { PREDICTED_BORDER_CLASS } from '@/lib/event-style';
+import { tracePage } from '@/lib/db-trace';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,28 +45,36 @@ const STATUS_CHIPS: { value: RegStatus | 'all'; label: string }[] = [
  * screens and cards on phones; 지난 일정 lists the past rounds below. 달력: the month grid with the same filters as the home
  * page. Every choice is in the URL.
  */
-export default async function SchedulesPage({ searchParams }: { searchParams: Promise<Search> }) {
+async function SchedulesPage({ searchParams }: { searchParams: Promise<Search> }) {
   const sp = await searchParams;
   const view = first(sp.view) === 'calendar' ? 'calendar' : 'list';
   const today = todayInSeoul();
   const user = await getCurrentUser();
   const db = await getDb();
-  const [certs, all, favIds] = await Promise.all([
+  const { year, month } = parseMonthParam(first(sp.month), today);
+  // The calendar shows every session that touches the visible weeks, past ones included.
+  const gridRange = monthGridRange(year, month);
+  const statusParam = first(sp.status);
+  const status: RegStatus | 'all' = (REG_STATUSES as readonly string[]).includes(statusParam ?? '') ? (statusParam as RegStatus) : 'all';
+  const withPast = first(sp.past) === '1';
+  // Every read of the page is independent of the others (the calendar, the goals of "내 시험만", the past rounds
+  // when they are listed): one round-trip wave.
+  const [certs, all, favIds, goals, calAll, pastAll] = await Promise.all([
     listCertifications(db),
     listScheduledWithPredictions(db, today),
     getFavoriteCertIds(user),
+    user ? listGoals(db, user.id, today) : Promise.resolve([]),
+    listSessionsInRangeWithPredictions(db, today, gridRange.from, gridRange.to),
+    withPast && (status === 'all' || status === 'ended') ? listPastSessions(db, today) : Promise.resolve([]),
   ]);
   const favSet = new Set(favIds);
 
   // ---- list filters ----
-  const statusParam = first(sp.status);
-  const status: RegStatus | 'all' = (REG_STATUSES as readonly string[]).includes(statusParam ?? '') ? (statusParam as RegStatus) : 'all';
   const certSlugs = new Set(certs.map((c) => c.slug));
   const selectedCerts = many(sp.cert).filter((s) => certSlugs.has(s));
   const onlyFav = first(sp.fav) === '1';
   // Predicted rounds are on by default; ?pred=0 hides them. Past rounds are off by default; ?past=1 shows them.
   const withPredicted = first(sp.pred) !== '0';
-  const withPast = first(sp.past) === '1';
   const q = (first(sp.q) ?? '').trim();
   const qLower = q.toLowerCase();
   const matchesCommon = (s: ScheduledSession) => {
@@ -82,10 +91,7 @@ export default async function SchedulesPage({ searchParams }: { searchParams: Pr
     if (withPast && s.regStatus === 'ended') return false;
     return matchesCommon(s);
   });
-  const pastListed =
-    withPast && (status === 'all' || status === 'ended')
-      ? (await listPastSessions(db, today)).filter(matchesCommon)
-      : [];
+  const pastListed = pastAll.filter(matchesCommon);
 
   /** Current list state as query params, with some keys replaced. */
   const listQuery = (changes: Record<string, string | string[] | undefined>) => {
@@ -109,15 +115,12 @@ export default async function SchedulesPage({ searchParams }: { searchParams: Pr
   };
 
   // ---- calendar ----
-  const { year, month } = parseMonthParam(first(sp.month), today);
   const cal = ['all', 'mine', 'fav'].includes(first(sp.cal) ?? '') ? first(sp.cal)! : 'all';
   const dayParam = first(sp.day);
   const selectedDay = dayParam && /^\d{4}-\d{2}-\d{2}$/.test(dayParam) ? dayParam : monthKey(year, month) === today.slice(0, 7) ? today : null;
   // "내 시험만" follows the certifications of the user's goals.
-  const goalCertIds = new Set<number>((user ? await listGoals(db, user.id, today) : []).map((g) => g.certId));
-  // The calendar shows every session that touches the visible weeks, past ones included.
-  const gridRange = monthGridRange(year, month);
-  const calSessions = (await listSessionsInRangeWithPredictions(db, today, gridRange.from, gridRange.to))
+  const goalCertIds = new Set<number>(goals.map((g) => g.certId));
+  const calSessions = calAll
     .filter((s) => withPredicted || !s.predicted)
     .filter((s) => cal === 'all' || (cal === 'mine' ? goalCertIds.has(s.cert.id) : favSet.has(s.cert.id)))
     .map(toCalSession);
@@ -418,3 +421,4 @@ function ScheduleRow({
   );
 }
 
+export default tracePage('/schedules', SchedulesPage);

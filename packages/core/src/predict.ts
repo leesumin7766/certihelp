@@ -77,19 +77,19 @@ export async function predictSessions(
   const horizonEnd = addDays(today, opts.horizonDays ?? PREDICTION_HORIZON_DAYS);
   const keepFrom = addDays(today, -PREDICTION_KEEP_DAYS);
   const thisYear = Number(today.slice(0, 4));
-  const rows = await all<BasisRow>(
-    db,
-    `SELECT id, cert_id, year, round, stage, reg_start, reg_end, exam_start, exam_end, result_date
-       FROM exam_sessions WHERE is_draft = 0 AND year BETWEEN ? AND ?`,
-    thisYear - 1,
-    thisYear + 2,
-  );
-  if (rows.length === 0) return [];
-  const certs = new Map(
-    (await all<CertRow>(db, 'SELECT id, slug, name, category, organizer, official_url, source FROM certifications')).map(
-      (c) => [c.id, c],
+  // Basis rounds and certifications are independent reads: one round-trip wave.
+  const [rows, certRows] = await Promise.all([
+    all<BasisRow>(
+      db,
+      `SELECT id, cert_id, year, round, stage, reg_start, reg_end, exam_start, exam_end, result_date
+         FROM exam_sessions WHERE is_draft = 0 AND year BETWEEN ? AND ?`,
+      thisYear - 1,
+      thisYear + 2,
     ),
-  );
+    all<CertRow>(db, 'SELECT id, slug, name, category, organizer, official_url, source FROM certifications'),
+  ]);
+  if (rows.length === 0) return [];
+  const certs = new Map(certRows.map((c) => [c.id, c]));
   const stored = new Set(rows.map((r) => `${r.cert_id}|${r.year}|${r.round}|${r.stage}`));
 
   const out: Omit<ScheduledSession, 'id'>[] = [];
@@ -170,10 +170,9 @@ export async function listScheduledWithPredictions(
   filters: ScheduleFilters = {},
   opts: { includePredicted?: boolean } = {},
 ): Promise<ScheduledSession[]> {
-  const stored = await listScheduled(db, today, filters);
-  if (opts.includePredicted === false) return stored;
-  const predicted = (await predictSessions(db, today)).filter((p) => matchesFilters(p, filters));
-  return mergeSessions(stored, predicted);
+  if (opts.includePredicted === false) return listScheduled(db, today, filters);
+  const [stored, predicted] = await Promise.all([listScheduled(db, today, filters), predictSessions(db, today)]);
+  return mergeSessions(stored, predicted.filter((p) => matchesFilters(p, filters)));
 }
 
 /** listSessionsInRange with predicted rounds merged in (the month calendar). */
@@ -183,13 +182,15 @@ export async function listSessionsInRangeWithPredictions(
   from: string,
   to: string,
 ): Promise<ScheduledSession[]> {
-  const stored = await listSessionsInRange(db, today, from, to);
-  const predicted = (await predictSessions(db, today)).filter((p) => {
-    const lastDay = [p.examStart, p.examEnd ?? '', p.regEnd ?? '', p.resultDate ?? ''].reduce((a, b) => (a > b ? a : b));
-    const firstDay = p.regStart ?? p.examStart;
-    return firstDay <= to && lastDay >= from;
-  });
-  return mergeSessions(stored, predicted);
+  const [stored, predicted] = await Promise.all([listSessionsInRange(db, today, from, to), predictSessions(db, today)]);
+  return mergeSessions(
+    stored,
+    predicted.filter((p) => {
+      const lastDay = [p.examStart, p.examEnd ?? '', p.regEnd ?? '', p.resultDate ?? ''].reduce((a, b) => (a > b ? a : b));
+      const firstDay = p.regStart ?? p.examStart;
+      return firstDay <= to && lastDay >= from;
+    }),
+  );
 }
 
 /** One predicted round by its key, or null when it is not (or no longer) predicted. */

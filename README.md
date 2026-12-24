@@ -170,6 +170,31 @@ claude mcp add certihelp -- node apps/mcp/dist/index.js
 | `/settings` | 계정: Google 계정 연결(Google 설정이 있을 때), 비밀번호 변경(다른 기기 로그인 해제. Google로만 가입한 계정은 비밀번호가 없어 이 항목 대신 안내), 계정 삭제(비밀번호 확인, Google로만 가입한 계정은 이메일 입력과 최근 로그인으로 확인, 시험·문제·응시 기록 등 모든 데이터 함께 삭제). (선택) BYOK API 키 설정 — 키는 브라우저 localStorage에만 저장, 서버 DB에는 저장하지 않음 |
 | `/admin` | 관리자 전용 (그 외 사용자는 404). **문제은행** 탭: 자격증별 공용 문제 상태별 수, 기본 문제 세트 가져오기(초안), 필터·다중 선택 공개·숨기기, 문제 수정, 열린 신고 처리. **사용자** 탭: 수·로그인 방식(Google·이메일)·역할 변경(user↔admin)·삭제(시험 내용은 보이지 않고 개수만). **자격증·일정** 탭: 자격증 정보 수정·추가, 회차 일정 추가·수정·삭제 (출처 URL 필수, 저장 시 최종 확인일 기록). 상단 메뉴 이름은 "관리 페이지" |
 
+## 성능 메모
+
+운영 DB(Turso)는 요청마다 네트워크 왕복이 한 번씩 일어나므로, 페이지 속도는 **순차로 실행되는 쿼리 수**가 좌우합니다. 측정 도구는 기본적으로 꺼져 있고, 환경변수로만 켭니다.
+
+| 환경변수 | 효과 |
+|---|---|
+| `CERTIHELP_DB_DEBUG=1` | DB 왕복을 세어 서버 콘솔에 요청마다 한 줄씩 남깁니다. 예: `[db] /exams/1 round-trips=24 waves=6 db=2430ms total=761ms` |
+| `CERTIHELP_DB_LATENCY_MS=100` | (로컬 측정 전용, `CERTIHELP_DB_DEBUG=1`과 함께) 왕복마다 지정한 ms만큼 기다립니다. 원격 DB 거리 흉내 |
+
+- `round-trips`는 DB 호출 횟수(트랜잭션의 BEGIN·COMMIT 포함)입니다. `waves`는 동시에 나간 호출을 한 묶음으로 본 **임계 경로**의 왕복 수입니다. 페이지 목표는 `waves` 6 이하입니다.
+- 두 값 모두 환경변수를 끄면 코드 경로에 아무것도 남지 않습니다(`traceClient`가 원래 클라이언트를 그대로 돌려줍니다).
+- 측정은 요청을 한 번에 하나씩 보내야 정확합니다(요청 추적이 "현재 요청" 하나를 기준으로 셉니다).
+
+```bash
+# 시드 데이터가 있는 로컬 DB에서 왕복 수 보기
+CERTIHELP_DB_DEBUG=1 CERTIHELP_DB_LATENCY_MS=100 npm run dev
+```
+
+구현 원칙:
+
+- 서로 의존하지 않는 읽기는 `Promise.all`로 한 번에 보냅니다. 접근 권한 확인(`assertExam` 등)도 같은 묶음에 넣으며, 확인이 실패하면 읽은 결과는 버리고 같은 오류를 던집니다.
+- 학습 공간·목표·오답·모의고사·학습 계획처럼 항목마다 쿼리를 던지던 반복은 `IN (...)`, `GROUP BY`, 한 번 읽어 메모리에서 나누는 방식으로 바꿨습니다(`questionCountsByExam`, `passRulesByExam`, `getAttemptResults`, `getQuestionRows`, `getVisibleQuestions`, `loadMockInputs`/`planMock`, `weeklyDoneCounts`, `linkPredictedGoals`).
+- 로그인 사용자 조회(`getCurrentUser`)는 요청마다 한 번만 수행합니다(React `cache`). 레이아웃과 페이지가 같은 세션 조회를 공유합니다.
+- 세션 쿠키 캐시(`session.cookieCache`)는 **켜지 않았습니다.** 켜면 로그아웃을 하지 않은 다른 기기, 계정 삭제, 비밀번호 변경으로 인한 세션 해지가 최대 캐시 기간(예: 5분)만큼 늦게 반영되기 때문입니다. 대신 세션 조회 자체는 한 요청에 한 번이고, 그 안에서 DB 왕복은 3번(JWT 키 조회, 세션, 사용자)입니다.
+
 ## 개발 순서 (로드맵)
 
 | 단계 | 범위 | 완료 기준 |

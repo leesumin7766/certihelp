@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 import './globals.css';
 import { getCurrentUser } from '@/lib/session';
+import { traceLayout } from '@/lib/db-trace';
 import { AppNav } from './_components/app-nav';
 import { FavoritesSync } from './_components/favorites-sync';
 
@@ -21,7 +22,7 @@ export const viewport: Viewport = {
 };
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
-  const user = await getCurrentUser();
+  const user = await traceLayout(() => getCurrentUser());
   return (
     <html lang="ko">
       <body className="min-h-screen bg-canvas text-slate-900 antialiased print:bg-white">

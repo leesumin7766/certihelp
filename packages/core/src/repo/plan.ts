@@ -157,21 +157,24 @@ export async function buildStudyPlan(db: Db, userId: string, goalId: number, tod
   }
 
   const examId = goal.examId;
-  const stats = examId !== null ? await getSubjectStats(db, userId, examId) : [];
+  // Stats, the review queue and every week's done counts are independent reads: one round-trip wave.
+  const [stats, reviewCount, doneByWeek] = await Promise.all([
+    examId !== null ? getSubjectStats(db, userId, examId) : Promise.resolve([]),
+    examId !== null ? reviewQueue(db, userId, examId, today).then((items) => items.length) : Promise.resolve(0),
+    weeklyDoneCounts(db, examId, spans.map((span) => instantRange(span.start, span.end))),
+  ]);
   const rateOf = new Map(stats.map((s) => [s.subject, s.correctRate]));
   // Subjects in certification order; a subject without a certification count still gets a share.
   const subjects = (cert?.subjects ?? []).map((s) => ({ name: s.name, questionCount: s.questionCount }));
   const normalCount = spans.filter((s) => s.kind === 'study').length;
   const weekly = weeklyQuestionTargets(remaining, normalCount);
   const weights = subjects.map((s) => subjectWeight(s.questionCount, rateOf.get(s.name) ?? null));
-  const reviewCount = examId !== null ? (await reviewQueue(db, userId, examId, today)).length : 0;
 
   const weeks: PlanWeek[] = [];
   let normalIndex = 0;
   for (let i = 0; i < spans.length; i++) {
     const span = spans[i];
-    const { from, to } = instantRange(span.start, span.end);
-    const weekDone = await weekDoneCounts(db, examId, from, to);
+    const weekDone = doneByWeek[i];
     const isStudy = span.kind === 'study';
     const weekTotal = isStudy ? weekly[normalIndex++] ?? 0 : 0;
     const shares = allocate(weekTotal, weights);
@@ -197,34 +200,52 @@ export async function buildStudyPlan(db: Db, userId: string, goalId: number, tod
   return { ...base, status: 'ok', message: null, weeks };
 }
 
-/** Distinct questions answered in the week (in total and per subject), and finished mock exams of the week. */
-async function weekDoneCounts(
-  db: Db,
-  examId: number | null,
-  from: string,
-  to: string,
-): Promise<{ answered: number; mocks: number; bySubject: Map<string, number> }> {
-  if (examId === null) return { answered: 0, mocks: 0, bySubject: new Map() };
-  const rows = await all<{ question_id: number; subject: string }>(
-    db,
-    `SELECT DISTINCT aa.question_id AS question_id, q.subject AS subject
-       FROM attempt_answers aa
-       JOIN attempts a ON a.id = aa.attempt_id
-       JOIN questions q ON q.id = aa.question_id
-      WHERE a.exam_id = ? AND aa.answered_at >= ? AND aa.answered_at < ?`,
-    examId,
-    from,
-    to,
-  );
-  const bySubject = new Map<string, number>();
-  for (const r of rows) bySubject.set(String(r.subject), (bySubject.get(String(r.subject)) ?? 0) + 1);
-  const mocks = await all<{ c: number }>(
-    db,
-    `SELECT COUNT(*) AS c FROM attempts
-      WHERE exam_id = ? AND mode = 'mock' AND abandoned = 0 AND finished_at >= ? AND finished_at < ?`,
-    examId,
-    from,
-    to,
-  );
-  return { answered: rows.length, mocks: Number(mocks[0]?.c ?? 0), bySubject };
+interface WeekDone {
+  answered: number;
+  mocks: number;
+  bySubject: Map<string, number>;
+}
+
+/**
+ * For each window [from, to) (in order): the distinct questions answered in it (in total and per subject), and the
+ * finished mock exams. Two reads for all windows together, instead of two per window.
+ */
+async function weeklyDoneCounts(db: Db, examId: number | null, windows: { from: string; to: string }[]): Promise<WeekDone[]> {
+  const empty = (): WeekDone => ({ answered: 0, mocks: 0, bySubject: new Map() });
+  if (examId === null || windows.length === 0) return windows.map(empty);
+  const from = windows.reduce((a, w) => (w.from < a ? w.from : a), windows[0].from);
+  const to = windows.reduce((a, w) => (w.to > a ? w.to : a), windows[0].to);
+  const [answers, mocks] = await Promise.all([
+    all<{ question_id: number; subject: string; answered_at: string }>(
+      db,
+      `SELECT aa.question_id AS question_id, q.subject AS subject, aa.answered_at AS answered_at
+         FROM attempt_answers aa
+         JOIN attempts a ON a.id = aa.attempt_id
+         JOIN questions q ON q.id = aa.question_id
+        WHERE a.exam_id = ? AND aa.answered_at >= ? AND aa.answered_at < ?`,
+      examId,
+      from,
+      to,
+    ),
+    all<{ finished_at: string }>(
+      db,
+      `SELECT finished_at FROM attempts
+        WHERE exam_id = ? AND mode = 'mock' AND abandoned = 0 AND finished_at >= ? AND finished_at < ?`,
+      examId,
+      from,
+      to,
+    ),
+  ]);
+  return windows.map((w) => {
+    // DISTINCT (question, subject) pairs answered inside the window, as one query per window would count them.
+    const pairs = new Map<string, { subject: string }>();
+    for (const r of answers) {
+      if (r.answered_at < w.from || r.answered_at >= w.to) continue;
+      pairs.set(`${r.question_id}|${r.subject}`, { subject: String(r.subject) });
+    }
+    const bySubject = new Map<string, number>();
+    for (const { subject } of pairs.values()) bySubject.set(subject, (bySubject.get(subject) ?? 0) + 1);
+    const finished = mocks.filter((m) => m.finished_at >= w.from && m.finished_at < w.to).length;
+    return { answered: pairs.size, mocks: finished, bySubject };
+  });
 }

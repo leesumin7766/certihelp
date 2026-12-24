@@ -18,6 +18,7 @@ import { DISCLAIMER, PredictedBadge, RegBadge, SourceLine, calendarHref } from '
 import { FavoriteButton } from '../../_components/favorite-button';
 import { Badge, Card, EmptyState, FOCUS_RING, buttonClass } from '../../_components/ui';
 import { PrepareForm, type PrepareSession } from './prepare-form';
+import { tracePage } from '@/lib/db-trace';
 
 export const dynamic = 'force-dynamic';
 
@@ -41,7 +42,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 
 /** Certification page: the header with the star and official link, exam facts, upcoming sessions as a timeline, and the
  * "이 시험 준비하기" panel (beside the content on desktop, a sticky button that jumps to it on phones). Public. */
-export default async function CertificationPage({
+async function CertificationPage({
   params,
   searchParams,
 }: {
@@ -50,15 +51,18 @@ export default async function CertificationPage({
 }) {
   const { slug } = await params;
   const db = await getDb();
-  const cert = await getCertificationBySlug(db, slug);
-  if (!cert) notFound();
   const today = todayInSeoul();
-  const user = await getCurrentUser();
-  const [allSessions, pastSessions, favIds] = await Promise.all([
-    listScheduledWithPredictions(db, today, { certSlug: cert.slug }),
-    listPastSessions(db, today, { certSlug: cert.slug }),
-    getFavoriteCertIds(user),
+  // The certification, the viewer and the schedule (read by slug) are independent: one round-trip wave. The favorites
+  // follow the viewer.
+  const userPromise = getCurrentUser();
+  const [cert, user, allSessions, pastSessions, favIds] = await Promise.all([
+    getCertificationBySlug(db, slug),
+    userPromise,
+    listScheduledWithPredictions(db, today, { certSlug: slug }),
+    listPastSessions(db, today, { certSlug: slug }),
+    userPromise.then((u) => getFavoriteCertIds(u)),
   ]);
+  if (!cert) notFound();
   // Upcoming: exams not over yet, predicted rounds included (labelled 예상). Past rounds are in their own collapsible list.
   const sessions = allSessions.filter((s) => s.regStatus !== 'ended');
   const preselected = keyParam(first((await searchParams).session));
@@ -281,3 +285,5 @@ export default async function CertificationPage({
     </div>
   );
 }
+
+export default tracePage('/certs/[slug]', CertificationPage);

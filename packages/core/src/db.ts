@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { seedCertifications } from './catalog';
+import { traceClient } from './db-trace';
 
 /** Connection handle. Local file (`file:`), in-memory (`:memory:`) or remote Turso (`libsql://`). */
 export type Db = Client;
@@ -577,7 +578,8 @@ export async function openDb(opts: OpenDbOptions = {}): Promise<Db> {
   if (file) mkdirSync(dirname(resolve(/* turbopackIgnore: true */ file)), { recursive: true });
 
   // `timeout` sets the busy timeout on every pooled native connection; the PRAGMA below only reaches one.
-  const db = createClient({ url, authToken, intMode: 'number', ...(file ? { timeout: 5000 } : {}) });
+  // traceClient is a no-op unless CERTIHELP_DB_DEBUG=1 (round-trip counting for local measurements).
+  const db = traceClient(createClient({ url, authToken, intMode: 'number', ...(file ? { timeout: 5000 } : {}) }));
   try {
     await db.execute('PRAGMA foreign_keys = ON');
     if (file) {
