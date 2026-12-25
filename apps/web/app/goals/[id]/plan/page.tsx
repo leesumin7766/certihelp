@@ -7,6 +7,7 @@ import { dDayOf } from '@/lib/schedule-view';
 import { requireUser } from '@/lib/session';
 import { Card, LinkButton, SectionHeader } from '../../../_components/ui';
 import { buttonClass, FOCUS_RING } from '../../../_components/ui';
+import { tracePage } from '@/lib/db-trace';
 
 export const dynamic = 'force-dynamic';
 
@@ -48,7 +49,7 @@ function WeekSummary({ week }: { week: PlanWeek }) {
 
 const KIND_LABEL = { study: '학습', final: '실전 대비' } as const;
 
-export default async function GoalPlanPage({ params }: { params: Promise<{ id: string }> }) {
+async function GoalPlanPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireUser();
   const goalId = parseId((await params).id);
   const today = todayInSeoul();
@@ -196,3 +197,5 @@ export default async function GoalPlanPage({ params }: { params: Promise<{ id: s
     </div>
   );
 }
+
+export default tracePage('/goals/[id]/plan', GoalPlanPage);

@@ -1,4 +1,5 @@
 import 'server-only';
+import { cache } from 'react';
 import { headers } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
 import { NextResponse } from 'next/server';
@@ -16,15 +17,19 @@ export interface SessionUser {
   role: UserRole;
 }
 
-/** The signed-in user, or null. Checks the session on the server (the proxy only checks that a cookie exists). */
-export async function getCurrentUser(): Promise<SessionUser | null> {
+/**
+ * The signed-in user, or null. Checks the session on the server (the proxy only checks that a cookie exists).
+ * Cached per request (React cache): the layout and the page of one render share one session lookup, which costs
+ * several database reads. The session is not cached across requests (see the README 성능 메모 on cookieCache).
+ */
+export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   const session = await getAuth().api.getSession({ headers: await headers() });
   if (!session) return null;
   const { id, name, email } = session.user;
   // The role is read from the database on each admin check (requireAdmin); this value is for display only.
   const role: UserRole = (session.user as { role?: string | null }).role === 'admin' ? 'admin' : 'user';
   return { id, name, email, role };
-}
+});
 
 /** For pages and server components: a signed-out visitor is sent to /sign-in?next=<this page>. */
 export async function requireUser(): Promise<SessionUser> {

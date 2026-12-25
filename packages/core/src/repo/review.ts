@@ -3,7 +3,7 @@ import { addDays, daysBetween, seoulDateOf, todayInSeoul } from '../date';
 import { getCertificationById } from './certifications';
 import { getExam } from './exams';
 import { getSubjectStats, MIN_WEAK_ANSWERS } from './attempts';
-import { all, assertExam } from './util';
+import { all, assertExam, checkedAll } from './util';
 import { availableArgs, availableCond } from './questions';
 
 /**
@@ -76,25 +76,27 @@ async function loadHistory(db: Db, userId: string, examId: number): Promise<{
   bank: BankQuestion[];
   byQuestion: Map<number, { subject: string; history: AnswerPoint[] }>;
 }> {
-  await assertExam(db, userId, examId);
-  const bank = (
-    await all<{ id: number; subject: string }>(
+  // The ownership check, the bank and the history are independent: one round-trip wave.
+  const [, bankRows, rows] = await Promise.all([
+    assertExam(db, userId, examId),
+    all<{ id: number; subject: string }>(
       db,
       `SELECT q.id AS id, q.subject AS subject FROM questions q WHERE ${availableCond('?')} ORDER BY q.id`,
       ...availableArgs(examId),
-    )
-  ).map((r) => ({ id: Number(r.id), subject: String(r.subject) }));
-  const rows = await all<HistoryRow>(
-    db,
-    `SELECT aa.question_id AS question_id, q.subject AS subject, aa.is_correct AS is_correct, aa.answered_at AS answered_at
-       FROM attempt_answers aa
-       JOIN attempts a ON a.id = aa.attempt_id
-       JOIN questions q ON q.id = aa.question_id
-      WHERE a.exam_id = ? AND ${availableCond('?')}
-      ORDER BY aa.question_id, aa.seq`,
-    examId,
-    ...availableArgs(examId),
-  );
+    ),
+    all<HistoryRow>(
+      db,
+      `SELECT aa.question_id AS question_id, q.subject AS subject, aa.is_correct AS is_correct, aa.answered_at AS answered_at
+         FROM attempt_answers aa
+         JOIN attempts a ON a.id = aa.attempt_id
+         JOIN questions q ON q.id = aa.question_id
+        WHERE a.exam_id = ? AND ${availableCond('?')}
+        ORDER BY aa.question_id, aa.seq`,
+      examId,
+      ...availableArgs(examId),
+    ),
+  ]);
+  const bank = bankRows.map((r) => ({ id: Number(r.id), subject: String(r.subject) }));
   const byQuestion = new Map<number, { subject: string; history: AnswerPoint[] }>();
   for (const r of rows) {
     const qid = Number(r.question_id);
@@ -160,7 +162,12 @@ export async function buildDailySet(
   today: string,
   size: number = DAILY_SET_SIZE,
 ): Promise<DailySet> {
-  const exam = await getExam(db, userId, examId);
+  // The exam, the answer history and the subject stats are independent: one round-trip wave. The certification follows.
+  const [exam, history, subjectStats] = await Promise.all([
+    getExam(db, userId, examId),
+    loadHistory(db, userId, examId),
+    getSubjectStats(db, userId, examId),
+  ]);
   if (!exam) throw new Error(`exam not found: ${examId}`);
   const cert = exam.certId !== null ? await getCertificationById(db, exam.certId) : null;
   const subjectOrder = cert ? cert.subjects.map((s) => s.name) : exam.subjects;
@@ -170,7 +177,7 @@ export async function buildDailySet(
     return i === -1 ? subjectOrder.length : i;
   };
 
-  const { bank, byQuestion } = await loadHistory(db, userId, examId);
+  const { bank, byQuestion } = history;
   const picked = new Set<number>();
   const review: number[] = [];
   const weak: number[] = [];
@@ -187,7 +194,7 @@ export async function buildDailySet(
 
   // 2. Weakest subjects (lowest correct rate, enough answers), at most 30%. Answered questions only; a wrong last answer first.
   const weakCap = Math.floor(size * WEAK_SHARE);
-  const weakSubjects = (await getSubjectStats(db, userId, examId))
+  const weakSubjects = subjectStats
     .filter((s) => s.correctRate !== null && s.answeredCount >= MIN_WEAK_ANSWERS)
     .sort((a, b) => (a.correctRate ?? 0) - (b.correctRate ?? 0) || a.subject.localeCompare(b.subject));
   for (const ws of weakSubjects) {
@@ -244,11 +251,12 @@ export async function buildDailySet(
  * not abandoned). Used for the 오늘의 연습 완료 state.
  */
 export async function dailySetDoneOn(db: Db, userId: string, examId: number, today: string = todayInSeoul()): Promise<boolean> {
-  await assertExam(db, userId, examId);
   const from = new Date(`${today}T00:00:00+09:00`).toISOString();
   const to = new Date(`${addDays(today, 1)}T00:00:00+09:00`).toISOString();
-  const r = await all<{ c: number }>(
+  const r = await checkedAll<{ c: number }>(
     db,
+    userId,
+    examId,
     `SELECT COUNT(*) AS c FROM attempts
       WHERE exam_id = ? AND kind = 'daily' AND abandoned = 0 AND finished_at IS NOT NULL
         AND finished_at >= ? AND finished_at < ?`,

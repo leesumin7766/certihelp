@@ -1,20 +1,20 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import {
-  bankTotals,
-  buildMockPlan,
   countBySubject,
   effectivePassRule,
-  getAttemptResult,
+  getAttemptResults,
   getExam,
   getSubjectStats,
   listAttempts,
   dailySetDoneOn,
   listQuestions,
+  loadMockInputs,
+  planMock,
   reviewQueue,
   shortSubjects,
   todayInSeoul,
-  weakestSubject,
+  weakestSubjectOf,
 } from '@certihelp/core';
 import { getDb } from '@/lib/db';
 import { formatDateTime, formatPercent, MODE_LABEL, topicParticle } from '@/lib/format';
@@ -26,6 +26,7 @@ import { ImportForm } from './import-form';
 import { QuestionManageList } from './question-manage';
 import { PracticeLauncher } from './practice-launcher';
 import { requireUser } from '@/lib/session';
+import { tracePage } from '@/lib/db-trace';
 
 export const dynamic = 'force-dynamic';
 
@@ -50,14 +51,28 @@ const SAMPLE_JSON = `[
   }
 ]`;
 
-export default async function ExamDashboardPage({ params }: { params: Promise<{ id: string }> }) {
+async function ExamDashboardPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireUser();
   const userId = user.id;
   const examId = parseId((await params).id);
   const db = await getDb();
+  const today = todayInSeoul();
   const exam = examId === null ? null : await getExam(db, userId, examId);
-  const passRule = exam ? (await effectivePassRule(db, exam.id)).rule : null;
   if (!exam || examId === null) notFound();
+
+  // Every read of the page that does not need another one runs together: one round-trip wave. Each repo function
+  // checks the study space's ownership itself, so nothing here reads another user's data.
+  const [passRuleInfo, statsRows, countRows, attempts, questions, dailyDone, mockInputs, reviewItems] = await Promise.all([
+    effectivePassRule(db, exam.id),
+    getSubjectStats(db, userId, examId),
+    countBySubject(db, userId, examId),
+    listAttempts(db, userId, examId, 10),
+    listQuestions(db, userId, examId, { limit: 500 }),
+    dailySetDoneOn(db, userId, examId, today),
+    loadMockInputs(db, userId, examId),
+    reviewQueue(db, userId, examId, today),
+  ]);
+  const passRule = passRuleInfo.rule;
 
   // Subjects in the study space's own order (the certification's order), then any others alphabetically.
   const subjectRank = (name: string) => {
@@ -66,30 +81,28 @@ export default async function ExamDashboardPage({ params }: { params: Promise<{ 
   };
   const bySubjectOrder = <T extends { subject: string }>(rows: T[]) =>
     [...rows].sort((a, b) => subjectRank(a.subject) - subjectRank(b.subject) || a.subject.localeCompare(b.subject));
-  const stats = bySubjectOrder(await getSubjectStats(db, userId, examId));
-  const totals = await bankTotals(db, userId, examId);
-  const subjectCounts = bySubjectOrder(await countBySubject(db, userId, examId));
-  const weak = await weakestSubject(db, userId, examId);
-  const dailyDone = await dailySetDoneOn(db, userId, examId, todayInSeoul());
-  const attempts = await listAttempts(db, userId, examId, 10);
-  // Finished attempts carry their verdict: stored when they finished, judged now for older ones.
+  const stats = bySubjectOrder(statsRows);
+  // The bank totals are the sums of the per-subject counts (the same numbers bankTotals gives).
+  const shared = countRows.reduce((sum, r) => sum + r.shared, 0);
+  const personal = countRows.reduce((sum, r) => sum + r.personal, 0);
+  const totals = { shared, personal, total: shared + personal };
+  const subjectCounts = bySubjectOrder(countRows);
+  const weak = weakestSubjectOf(statsRows);
+  // Finished attempts carry their verdict: stored when they finished, judged now for older ones (one read for all).
+  const verdictAttempts = attempts.filter((a) => a.finishedAt !== null && !a.abandoned && a.score !== null);
+  const results = await getAttemptResults(db, userId, verdictAttempts.map((a) => a.id));
   const verdicts = new Map(
-    await Promise.all(
-      attempts
-        .filter((a) => a.finishedAt !== null && !a.abandoned && a.score !== null)
-        .map(async (a) => {
-          const r = (await getAttemptResult(db, userId, a.id))!;
-          return [a.id, r.judgement ? verdictOf(r.judgement, r.rule) : null] as const;
-        }),
-    ),
+    verdictAttempts.map((a) => {
+      const r = results.get(a.id)!;
+      return [a.id, r.judgement ? verdictOf(r.judgement, r.rule) : null] as const;
+    }),
   );
-  const questions = await listQuestions(db, userId, examId, { limit: 500 });
   const empty = totals.total === 0;
   const subjectNames = subjectCounts.map((s) => s.subject);
 
   // Real-format mock plans: the numbers on the buttons and the 문제 부족 notes come from the same plan the start uses.
-  const fullPlan = await buildMockPlan(db, userId, examId, 'full');
-  const quickPlan = await buildMockPlan(db, userId, examId, 'quick');
+  const fullPlan = planMock(mockInputs, 'full');
+  const quickPlan = planMock(mockInputs, 'quick');
   const mockShortage = shortSubjects(fullPlan);
   const mockButtons = [
     { kind: 'full' as const, label: '실전 모의고사', plan: fullPlan, testId: 'mock-full' },
@@ -97,8 +110,7 @@ export default async function ExamDashboardPage({ params }: { params: Promise<{ 
   ];
 
   // Spaced review: questions whose review is due today or earlier (docs/UX-REVIEW-2026-12.md #9).
-  const today = todayInSeoul();
-  const reviewCount = (await reviewQueue(db, userId, examId, today)).length;
+  const reviewCount = reviewItems.length;
 
   const modes = [
     { href: `/exams/${examId}/wrong`, label: '오답노트', desc: '틀린 문제만 다시 풀기', badge: reviewCount > 0 ? `복습할 문제 ${reviewCount}개` : null },
@@ -392,3 +404,5 @@ export default async function ExamDashboardPage({ params }: { params: Promise<{ 
     </div>
   );
 }
+
+export default tracePage('/exams/[id]', ExamDashboardPage);

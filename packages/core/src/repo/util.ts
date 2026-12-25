@@ -35,6 +35,15 @@ export function parseOrThrow<T>(schema: ZodType<T>, value: unknown): T {
   return r.data;
 }
 
+/**
+ * Runs the study-space ownership check and a read in one round-trip wave. When the check fails its error is thrown and
+ * the rows are dropped, as if the check had run first.
+ */
+export async function checkedAll<T>(db: Conn, userId: string, examId: number, sql: string, ...params: Param[]): Promise<T[]> {
+  const [, rows] = await Promise.all([assertExam(db, userId, examId), all<T>(db, sql, ...params)]);
+  return rows;
+}
+
 /** True when the exam exists and belongs to userId. Another user's exam counts as missing. */
 export async function examExists(db: Conn, userId: string, examId: number): Promise<boolean> {
   return (

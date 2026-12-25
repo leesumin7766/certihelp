@@ -15,6 +15,7 @@ import {
   verifyEmailIfGoogleLinked,
 } from '@certihelp/core';
 import { getDb, getDbConfig } from './db';
+import { traceClient } from '@certihelp/core';
 import { googleOAuthConfig } from './google';
 import { ACCOUNT_LINKING_OPTIONS, adminRoleForNewUser, socialProvidersFor } from './auth-options';
 import { LibsqlDialect } from './libsql-dialect';
@@ -74,7 +75,7 @@ async function openAuthClient(): Promise<Client> {
   const { url, authToken } = getDbConfig();
   // Local files: `timeout` is applied to every native connection the client opens (a PRAGMA reaches only one).
   const local = url.startsWith('file:');
-  const client = createClient({ url, authToken, intMode: 'number', ...(local ? { timeout: 5000 } : {}) });
+  const client = traceClient(createClient({ url, authToken, intMode: 'number', ...(local ? { timeout: 5000 } : {}) }));
   await client.execute('PRAGMA foreign_keys = ON');
   return client;
 }

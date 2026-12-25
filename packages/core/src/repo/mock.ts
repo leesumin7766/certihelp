@@ -1,4 +1,5 @@
 import { type Db } from '../db';
+import { type Certification, type Exam } from '../schema';
 import { getCertificationById } from './certifications';
 import { getExam } from './exams';
 import { all } from './util';
@@ -41,7 +42,7 @@ export interface MockPlan {
   linked: boolean;
 }
 
-interface PoolRow {
+export interface PoolRow {
   id: number;
   subject: string;
   answered: number;
@@ -73,6 +74,35 @@ export function scaledMinutes(baseMin: number, picked: number, fullTotal: number
  * Unlinked: full is up to FULL_MOCK_COUNT random available questions with the study space's time limit; quick is
  * QUICK_MOCK_COUNT random questions with the time scaled by picked ÷ FULL_MOCK_COUNT.
  */
+/** What a mock plan is built from: the exam, its certification and every available question with its answer count. */
+export interface MockInputs {
+  exam: Exam;
+  cert: Certification | null;
+  pool: PoolRow[];
+}
+
+/** Reads the inputs of mock plans once, so several plans of one study space (full and quick) share the reads. */
+export async function loadMockInputs(db: Db, userId: string, examId: number): Promise<MockInputs> {
+  // The exam and the question pool are independent: one round-trip wave. The certification follows the exam.
+  const [exam, pool] = await Promise.all([
+    getExam(db, userId, examId),
+    // Every available question with how many times this study space has answered it (least-answered first in planMock).
+    all<PoolRow>(
+      db,
+      `SELECT q.id AS id, q.subject AS subject,
+              (SELECT COUNT(*) FROM attempt_answers aa JOIN attempts a ON a.id = aa.attempt_id
+                WHERE aa.question_id = q.id AND a.exam_id = ?) AS answered
+         FROM questions q
+        WHERE ${availableCond('?')}`,
+      examId,
+      ...availableArgs(examId),
+    ),
+  ]);
+  if (!exam) throw new Error(`exam not found: ${examId}`);
+  const cert = exam.certId !== null ? await getCertificationById(db, exam.certId) : null;
+  return { exam, cert, pool };
+}
+
 export async function buildMockPlan(
   db: Db,
   userId: string,
@@ -80,23 +110,17 @@ export async function buildMockPlan(
   kind: MockKind,
   quickPerSubject: number = QUICK_PER_SUBJECT,
 ): Promise<MockPlan> {
-  const exam = await getExam(db, userId, examId);
-  if (!exam) throw new Error(`exam not found: ${examId}`);
-  const cert = exam.certId !== null ? await getCertificationById(db, exam.certId) : null;
+  return planMock(await loadMockInputs(db, userId, examId), kind, quickPerSubject);
+}
+
+/** The plan itself, from loaded inputs (no reads). Random choices use Math.random unless one is passed in. */
+export function planMock(
+  { exam, cert, pool }: MockInputs,
+  kind: MockKind,
+  quickPerSubject: number = QUICK_PER_SUBJECT,
+): MockPlan {
   const structured = (cert?.subjects ?? []).filter((s) => (s.questionCount ?? 0) > 0);
   const baseMin = cert?.timeLimitMin ?? exam.timeLimitMin;
-
-  // Every available question with how many times this study space has answered it (least-answered first below).
-  const pool = await all<PoolRow>(
-    db,
-    `SELECT q.id AS id, q.subject AS subject,
-            (SELECT COUNT(*) FROM attempt_answers aa JOIN attempts a ON a.id = aa.attempt_id
-              WHERE aa.question_id = q.id AND a.exam_id = ?) AS answered
-       FROM questions q
-      WHERE ${availableCond('?')}`,
-    examId,
-    ...availableArgs(examId),
-  );
   const byLeastAnswered = (items: PoolRow[]) =>
     // shuffle first, then a stable sort on the answer count: ties stay in random order
     shuffle(items).sort((a, b) => Number(a.answered) - Number(b.answered));

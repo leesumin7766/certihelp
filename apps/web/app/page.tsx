@@ -28,6 +28,7 @@ import { OnboardingCard } from './_components/onboarding-card';
 import { Card, LinkButton, SectionHeader, Tabs, EmptyState, FOCUS_RING } from './_components/ui';
 import { dDayOf } from '@/lib/schedule-view';
 import { formatDate } from '@/lib/schedule-labels';
+import { tracePage } from '@/lib/db-trace';
 
 export const dynamic = 'force-dynamic';
 
@@ -45,16 +46,21 @@ const AGENDA_LIMIT = 8;
 const STAGE_SUFFIX: Partial<Record<string, string>> = { written: ' 필기', practical: ' 실기' };
 
 /** The home page: today strip, this month's calendar, what is coming, my stats and goals, and the feature shortcuts. */
-export default async function DashboardPage({ searchParams }: { searchParams: Promise<Search> }) {
+async function DashboardPage({ searchParams }: { searchParams: Promise<Search> }) {
   const sp = await searchParams;
   const today = todayInSeoul();
   const user = await getCurrentUser();
   const db = await getDb();
-  const [all, goals, stats, favIds] = await Promise.all([
+  const { year, month } = parseMonthParam(first(sp.month), today);
+  // The calendar shows every session that touches the visible weeks, past ones included.
+  const gridRange = monthGridRange(year, month);
+  // Reads that do not depend on each other: one round-trip wave.
+  const [all, goals, stats, favIds, calAll] = await Promise.all([
     listScheduledWithPredictions(db, today),
     user ? listGoals(db, user.id, today) : Promise.resolve([]),
     user ? getDashboardStats(db, user.id, today) : Promise.resolve(null),
     getFavoriteCertIds(user),
+    listSessionsInRangeWithPredictions(db, today, gridRange.from, gridRange.to),
   ]);
   // Open registrations and upcoming ones, predicted rounds included (they are labelled 예상 wherever they appear).
   const open = all.filter((s) => s.regStatus === 'open').sort((a, b) => (a.regEnd ?? '').localeCompare(b.regEnd ?? '') || a.examStart.localeCompare(b.examStart));
@@ -62,7 +68,6 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     .filter((s) => s.regStatus === 'upcoming' && s.regStart !== null)
     .sort((a, b) => (a.regStart ?? '').localeCompare(b.regStart ?? '') || a.examStart.localeCompare(b.examStart));
 
-  const { year, month } = parseMonthParam(first(sp.month), today);
   const cal: CalFilter = CAL_FILTERS.includes(first(sp.cal) as CalFilter) ? (first(sp.cal) as CalFilter) : 'all';
   const dayParam = first(sp.day);
   const selectedDay = dayParam && /^\d{4}-\d{2}-\d{2}$/.test(dayParam) ? dayParam : monthKey(year, month) === today.slice(0, 7) ? today : null;
@@ -71,22 +76,18 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const dailyGoal = goals.find((g) => g.daysLeft >= 0) ?? goals[0] ?? null;
   let daily: DailyPlanInfo | null = null;
   if (user && dailyGoal && dailyGoal.examId !== null && (dailyGoal.exam?.questionCount ?? 0) > 0) {
-    const set = await buildDailySet(db, user.id, dailyGoal.examId, today);
+    const [set, done] = await Promise.all([
+      buildDailySet(db, user.id, dailyGoal.examId, today),
+      dailySetDoneOn(db, user.id, dailyGoal.examId, today),
+    ]);
     if (set.questionIds.length > 0) {
-      daily = {
-        examId: dailyGoal.examId,
-        total: set.questionIds.length,
-        breakdown: set.breakdown,
-        done: await dailySetDoneOn(db, user.id, dailyGoal.examId, today),
-      };
+      daily = { examId: dailyGoal.examId, total: set.questionIds.length, breakdown: set.breakdown, done };
     }
   }
 
   const goalCertIds = new Set(goals.map((g) => g.certId));
   const favSet = new Set(favIds);
-  // The calendar shows every session that touches the visible weeks, past ones included.
-  const gridRange = monthGridRange(year, month);
-  const calSessions = (await listSessionsInRangeWithPredictions(db, today, gridRange.from, gridRange.to))
+  const calSessions = calAll
     .filter((s) => cal === 'all' || (cal === 'mine' ? goalCertIds.has(s.cert.id) : favSet.has(s.cert.id)))
     .map(toCalSession);
 
@@ -325,3 +326,4 @@ function Feature({
   );
 }
 
+export default tracePage('/', DashboardPage);

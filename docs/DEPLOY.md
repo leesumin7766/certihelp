@@ -12,7 +12,7 @@ brew install tursodatabase/tap/turso   # macOS. Windows/Linux는 https://docs.tu
 turso auth login
 ```
 
-3. DB를 만듭니다. 대시보드(Databases → Create database)에서 만들면 지역을 고를 수 있으니, 한국과 가까운 도쿄(Tokyo) 지역을 고르세요. CLI로 만들 때:
+3. DB를 만듭니다. 대시보드(Databases → Create database)에서 만들면 지역을 고를 수 있으니, 한국과 가까운 도쿄(Tokyo, `aws-ap-northeast-1`) 지역을 고르세요. 웹 서버는 `apps/web/vercel.json`의 `"regions": ["hnd1"]`로 같은 도쿄에서 실행됩니다. **DB 지역을 바꾸면 이 값도 그 지역에 맞추세요.** 서버와 DB가 다른 대륙에 있으면 DB 왕복마다 0.2초가 더해져 페이지가 1~3초씩 느려집니다. CLI로 만들 때:
 
 ```bash
 turso db create certihelp

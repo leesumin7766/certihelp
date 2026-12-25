@@ -7,7 +7,7 @@ import {
   type QuestionStatus,
   validateQuestion,
 } from '../schema';
-import { all, assertExam, batch, get, nowIso, PermissionError } from './util';
+import { all, assertExam, batch, checkedAll, get, nowIso, PermissionError } from './util';
 
 export interface QuestionRow {
   id: number;
@@ -134,12 +134,13 @@ export async function listQuestions(
   examId: number,
   opts: { subject?: string; limit?: number; random?: boolean } = {},
 ): Promise<Question[]> {
-  await assertExam(db, userId, examId);
   const limit = opts.limit ?? 100;
   const order = opts.random ? 'RANDOM()' : 'q.id';
   const subjectSql = opts.subject ? 'AND q.subject = ?' : '';
-  const rows = await all<QuestionRow>(
+  const rows = await checkedAll<QuestionRow>(
     db,
+    userId,
+    examId,
     `SELECT q.* FROM questions q
       WHERE ${availableCond('?')} ${subjectSql}
       ORDER BY ${order} LIMIT ?`,
@@ -180,9 +181,10 @@ export async function countBySubject(
   userId: string,
   examId: number,
 ): Promise<{ subject: string; count: number; shared: number; personal: number }[]> {
-  await assertExam(db, userId, examId);
-  const rows = await all<{ subject: string; shared: number; personal: number }>(
+  const rows = await checkedAll<{ subject: string; shared: number; personal: number }>(
     db,
+    userId,
+    examId,
     `SELECT q.subject AS subject,
             SUM(CASE WHEN q.scope = 'shared' THEN 1 ELSE 0 END) AS shared,
             SUM(CASE WHEN q.scope = 'personal' THEN 1 ELSE 0 END) AS personal
@@ -197,6 +199,48 @@ export async function countBySubject(
     const personal = Number(r.personal);
     return { subject: r.subject, count: shared + personal, shared, personal };
   });
+}
+
+/**
+ * The number of available questions (countBySubject's total) of every study space of the user, in one query. Spaces
+ * with no questions are 0. Used by the study-space list, instead of one countBySubject per space.
+ */
+export async function questionCountsByExam(db: Db, userId: string): Promise<Map<number, number>> {
+  const rows = await all<{ exam_id: number; n: number }>(
+    db,
+    `SELECT e.id AS exam_id, (SELECT COUNT(*) FROM questions q WHERE ${availableCond('e.id')}) AS n
+       FROM exams e WHERE e.user_id = ?`,
+    userId,
+  );
+  return new Map(rows.map((r) => [Number(r.exam_id), Number(r.n)]));
+}
+
+/**
+ * Questions by id, with no status or ownership check (the caller has already decided which ids may be read). Ids
+ * that do not exist are missing from the map.
+ */
+export async function getQuestionRows(db: Conn, ids: number[]): Promise<Map<number, Question>> {
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) return new Map();
+  const rows = await all<QuestionRow>(db, `SELECT * FROM questions WHERE id IN (${unique.map(() => '?').join(', ')})`, ...unique);
+  return new Map(rows.map((r) => [Number(r.id), toQuestion(r)]));
+}
+
+/**
+ * Questions by id that the user may read (the rule of getQuestion), in one query. Ids the user may not read are missing
+ * from the map.
+ */
+export async function getVisibleQuestions(db: Conn, userId: string, ids: number[]): Promise<Map<number, Question>> {
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) return new Map();
+  const rows = await all<QuestionRow>(
+    db,
+    `SELECT q.* FROM questions q WHERE q.id IN (${unique.map(() => '?').join(', ')}) AND ${visibleToUserCond('q')}`,
+    ...unique,
+    userId,
+    userId,
+  );
+  return new Map(rows.map((r) => [Number(r.id), toQuestion(r)]));
 }
 
 /** Totals of the study space's bank: shared, personal and all available questions. */

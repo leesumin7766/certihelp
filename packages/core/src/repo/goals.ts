@@ -1,4 +1,4 @@
-import type { Transaction } from '@libsql/client';
+import type { InStatement, Transaction } from '@libsql/client';
 import { type Db, withTx } from '../db';
 import { daysBetween } from '../date';
 import { goalTarget, studyProgress, type StudyProgress } from '../progress';
@@ -12,7 +12,7 @@ import {
   GoalInput,
   type SessionStage,
 } from '../schema';
-import { all, get, nowIso, parseOrThrow } from './util';
+import { all, batch, get, nowIso, parseOrThrow } from './util';
 import { availableCond } from './questions';
 import { getCertificationById, getCertificationBySlug } from './certifications';
 import { getExamSession } from './sessions';
@@ -204,33 +204,37 @@ export async function linkPredictedGoals(db: Db, opts: { userId?: string } = {})
     ...(opts.userId ? [opts.userId] : []),
   );
   if (waiting.length === 0) return 0;
-  return withTx(db, async (t) => {
-    let linked = 0;
-    for (const g of waiting) {
-      const s = await get<{ id: number; exam_start: string }>(
-        t,
-        'SELECT id, exam_start FROM exam_sessions WHERE cert_id = ? AND year = ? AND round = ? AND stage = ? AND is_draft = 0',
-        g.cert_id,
-        g.pred_year,
-        g.pred_round,
-        g.pred_stage,
-      );
-      if (!s) continue;
-      const changed = s.exam_start !== g.target_date;
-      const notice: DateChangeNotice | null = changed
-        ? { from: g.target_date, to: s.exam_start, sessionId: s.id, at: nowIso() }
-        : null;
-      const res = await t.execute({
-        sql: `UPDATE user_goals
-                 SET session_id = ?, target_date = ?, pred_year = NULL, pred_round = NULL, pred_stage = NULL,
-                     date_change_notice = COALESCE(?, date_change_notice)
-               WHERE id = ? AND session_id IS NULL AND pred_year IS NOT NULL`,
-        args: [s.id, s.exam_start, notice ? JSON.stringify(notice) : null, g.id],
-      });
-      linked += Number(res.rowsAffected);
-    }
-    return linked;
-  });
+  // The official rounds of every certification that has a waiting goal: one read, matched in memory.
+  const certIds = [...new Set(waiting.map((g) => g.cert_id))];
+  const sessions = await all<{ id: number; cert_id: number; year: number; round: number; stage: string; exam_start: string }>(
+    db,
+    `SELECT id, cert_id, year, round, stage, exam_start FROM exam_sessions
+      WHERE is_draft = 0 AND cert_id IN (${certIds.map(() => '?').join(', ')})`,
+    ...certIds,
+  );
+  // UNIQUE (cert_id, year, round, stage) means at most one official round per key.
+  const byKey = new Map(sessions.map((s) => [`${s.cert_id}|${s.year}|${s.round}|${s.stage}`, s]));
+  const stmts: InStatement[] = [];
+  for (const g of waiting) {
+    const s = byKey.get(`${g.cert_id}|${g.pred_year}|${g.pred_round}|${g.pred_stage}`);
+    if (!s) continue;
+    const changed = s.exam_start !== g.target_date;
+    const notice: DateChangeNotice | null = changed
+      ? { from: g.target_date, to: s.exam_start, sessionId: s.id, at: nowIso() }
+      : null;
+    // The WHERE repeats the waiting test, so a goal linked meanwhile by another request is not touched twice.
+    stmts.push({
+      sql: `UPDATE user_goals
+               SET session_id = ?, target_date = ?, pred_year = NULL, pred_round = NULL, pred_stage = NULL,
+                   date_change_notice = COALESCE(?, date_change_notice)
+             WHERE id = ? AND session_id IS NULL AND pred_year IS NOT NULL`,
+      args: [s.id, s.exam_start, notice ? JSON.stringify(notice) : null, g.id],
+    });
+  }
+  if (stmts.length === 0) return 0;
+  // All updates in one write transaction (a single round trip on a remote database).
+  const results = await batch(db, stmts);
+  return results.reduce((linked, r) => linked + Number(r.rowsAffected), 0);
 }
 
 interface GoalViewRow extends GoalRow {
@@ -247,13 +251,9 @@ interface GoalViewRow extends GoalRow {
   answered_count: number | null;
 }
 
-/**
- * The user's goals, nearest target date first. Owner-scoped. Waiting goals that the official schedule has caught up with
- * are linked first (linkPredictedGoals), so the list is never a step behind.
- */
-export async function listGoals(db: Db, userId: string, today: string): Promise<GoalView[]> {
-  await linkPredictedGoals(db, { userId });
-  const rows = await all<GoalViewRow>(
+/** The user's goals with their certification, session, study space and answer counts (listGoals). */
+async function readGoalViewRows(db: Db, userId: string): Promise<GoalViewRow[]> {
+  return all<GoalViewRow>(
     db,
     `SELECT g.*, c.slug AS c_slug, c.name AS c_name, c.id AS c_cert_id, c.question_count AS c_question_count,
             s.year AS s_year, s.round AS s_round, s.stage AS s_stage, s.exam_start AS s_exam_start,
@@ -269,6 +269,18 @@ export async function listGoals(db: Db, userId: string, today: string): Promise<
       ORDER BY g.target_date, g.id`,
     userId,
   );
+}
+
+/**
+ * The user's goals, nearest target date first. Owner-scoped. Waiting goals that the official schedule has caught up with
+ * are linked first (linkPredictedGoals), so the list is never a step behind.
+ */
+export async function listGoals(db: Db, userId: string, today: string): Promise<GoalView[]> {
+  // One read in the usual case. Only when a goal waits for an official round is it linked, and then the list is read again.
+  let rows = await readGoalViewRows(db, userId);
+  if (rows.some((r) => r.pred_year !== null && r.session_id === null)) {
+    if ((await linkPredictedGoals(db, { userId })) > 0) rows = await readGoalViewRows(db, userId);
+  }
   // Practical goals by certification and round, to find the next stage of each passed written goal.
   const roundOf = (r: GoalViewRow) => {
     const year = r.s_year ?? r.pred_year;
